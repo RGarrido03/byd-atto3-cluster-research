@@ -14,7 +14,7 @@ Tested against:
 
 | Path | Contents |
 |---|---|
-| `docs/atto3-cluster-analysis.md` | Full analysis: architecture, boot chain, partitions, MCU data path, themes, update/flashing path, modding guide, UI/animation model |
+| `docs/README.md` | Analysis split by topic: architecture, app/MCU data path, themes, update/flashing, UI/layout/animations, modding options |
 | `tools/qres.py` | Qt binary resource (`.rcc`) lister, extractor and re-packer (Qt4 v1 and Qt5 v2/v3 readers) |
 | `tools/banii.py` | `bootanimation` (BANII JPEG frame container) unpack/pack |
 | `tools/rebuild_ubi.sh` | Rebuilds the cluster rootfs UBI image from an overlay directory (mtd-utils in Docker) |

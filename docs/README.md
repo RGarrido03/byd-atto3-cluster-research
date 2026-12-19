@@ -1,0 +1,18 @@
+# Research documentation
+
+Topic-split notes from the firmware analysis. Start with the architecture.
+
+| Doc | Topic |
+|---|---|
+| [01-architecture.md](01-architecture.md) | The two computers, hardware/software platforms, boot chain, partition layout, how they communicate |
+| [02-driver-display-app.md](02-driver-display-app.md) | The `Launcher` Qt4 app, MCU/I2C data path, frame protocol, multimedia |
+| [03-themes-and-assets.md](03-themes-and-assets.md) | Cluster themes (Qt4 `.rcc`), boot visuals, Qt5 fission cluster themes on the main unit |
+| [04-update-and-flashing.md](04-update-and-flashing.md) | USB update path, UBI geometry, rebuilding `rootfs.img`, verified proof of concept, risks |
+| [05-ui-layout-and-animations.md](05-ui-layout-and-animations.md) | How the UI is drawn, moving elements, animations, frame rates, ADAS states |
+| [06-modding-options.md](06-modding-options.md) | The modification options ranked by effort/risk, toolchain needs, what can't be changed |
+| [07-open-questions.md](07-open-questions.md) | What is still unverified and how to test it |
+
+Firmware packages analyzed:
+
+- `SC2EMY3-SOC-1.88.00.23.06.15-(Sale1）` - driver display / instrument cluster (build 2023-06-15)
+- `Di3.0_13.1.32.2608010.1` - main head unit (Android 10, DiLink 3.0, QCM6125)
