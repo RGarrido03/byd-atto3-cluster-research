@@ -1,0 +1,13 @@
+# firmware packages and extracted contents
+*.zip
+SC2EMY3-*/
+main_fw/
+drv/
+sysfiles/
+jadx_out/
+tools_payload/
+repo/
+.venv/
+.DS_Store
+__pycache__/
+*.pyc
