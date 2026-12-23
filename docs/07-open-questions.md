@@ -5,6 +5,11 @@
 - Live confirmation that the head unit's instrument CAN messages change the
   5" theme: try setting `InsThemeValue` (`0x49C00028`) from the head unit, or
   sniff CAN while changing a cluster theme from the head unit.
+- Meaning of the UI→MCU write commands `0x10`, `0x20`, `0x30` (see
+  [09-mcu-timing-writes-and-state.md](09-mcu-timing-writes-and-state.md)) and
+  when they are required — needs a live capture or MCU firmware.
+- `Protocol_ST::App::infoID` (`+0x197`) is read as the frame-5 class-0
+  selector, but no writer for it was found in Launcher.
 - MCU field units/semantics: decoding is mapped in
   [08-mcu-frame-map.md](08-mcu-frame-map.md); units and some odd values (e.g.
   `<= 80 -> *100` scaling, what writes `infoID`) still need live confirmation.
