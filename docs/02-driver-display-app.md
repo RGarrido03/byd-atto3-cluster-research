@@ -42,10 +42,42 @@ USB host (media + updates) and a local DBus. The `libArkNaviProtocol.so`
 library mentions `/dev/ttyHS0`, `/dev/ttyHS1`, `/dev/ttyS2` and "can box", but
 `Launcher` does not link or load it - it is a leftover of the generic ARK SDK.
 
-## Frame protocol
+## Frame protocol (decoded from the binary)
 
-`HA2ENWorksThread::onStartReadI2C()` reads frames `0x00` through `0x06` in
-sequence through `Instrument::ReadFrame()`. The handler names map the payload:
+Transport, from `Instrument::I2cRequest` and `HA2ENWorksThread`:
+
+- I2C via Linux `i2c-dev`, opened on `/dev/i2c-0` (the worker thread uses
+  device index 0; the class also supports `/dev/i2c-1` and `/dev/i2c-2`),
+  configured with timeout 50, 5 retries, slave address **0x77**.
+- Reads/writes use `I2C_RDWR` transfers; a 9-byte payload is allocated for
+  each direction.
+- `HA2ENWorksThread::onStartReadI2C()` reads frames `0x00` through `0x06` in
+  sequence via `Instrument::ReadFrame()`, then sends a 9-byte write command
+  (`49 70 6f 17 00 15 6d 01 c2`, write id `0`) and calls `changeData()` to
+  notify the widgets.
+
+Frame format, from `Instrument::VerifyAndStore()`:
+
+- 9 bytes on the wire: 8 data bytes + 1 checksum byte.
+- Checksum is additive (mod 256): frame id + sum of the 8 data bytes.
+- On success `VerifyAndStore` copies the 8 data bytes into a frame table
+  (global at `0x1cec6c + 8*id`); `Instrument::ProcessData(id)` dispatches by
+  id to `ProcessData_0x00`..`ProcessData_0x06`.
+
+Frame decoding is simple straight-line bitfield extraction (`ubfx`/`and`/
+`lsr` + stores into a global state struct), no calls, no obfuscation:
+
+| Function | ARM instructions | Decoded fields (stores) |
+|---|---|---|
+| `ProcessData_0x00` | 49 | 19 |
+| `ProcessData_0x01` | 135 | 58 |
+| `ProcessData_0x02` | 93 | 30 |
+| `ProcessData_0x03` | 58 | 18 |
+| `ProcessData_0x04` | 46 | 15 |
+| `ProcessData_0x05` | 358 | 101 |
+| `ProcessData_0x06` | 20 | 6 |
+
+The handler names map the payload:
 
 - `mainInterface...FrameChanged` - speed, gear, range, odometer/trip, units
 - `powerSpeed...FrameChanged` - power/consumption, eco/sport
@@ -54,8 +86,12 @@ sequence through `Instrument::ReadFrame()`. The handler names map the payload:
 - `gasElectricRange...`, `sixthFrameData...`
 - frame `0x04` - theme mode (`onFrame_0x04_Changed m_currentThemeMode = %d`)
 
-The byte layout is only described by the disassembly; the signal names in the
-symbol table are a good map.
+The byte layout to field meaning is only described by the disassembly; the
+signal names in the symbol table are a good map of what is what.
+
+Still to determine: which decoded field is which signal (bit positions are
+known from the `ProcessData_0xNN` code; units/semantics need matching against
+the `HA2ENWidget` handlers and, ideally, a live capture).
 
 ## Writable `/data`
 
