@@ -24,6 +24,26 @@ The `update` manifest in the package lists the image names and
 No signature or hash verification was found in U-Boot - only CRC32 of the
 loaded USB file and UBI/UBIFS internal CRCs.
 
+## SD-card update path (bootloader)
+
+There is no USB port wired to the cluster; the update path on the car is an
+SD card handled by the bootloaders, not by Linux:
+
+- U-Boot contains a media-update routine (`update_from_media_to_flash`) with a
+  `fatload` wrapper supporting both `fatload mmc %d ...` and
+  `fatload usb %d ...`, the `update` manifest, and the same image names as the
+  USB update. The rootfs `UsbMonitorUpdate` daemon itself is USB-only
+  (`/dev/sda1`, `/media/udisk/update`, sets `updatefromUsb=yes`).
+- Nboot/Stepldr check a FAT32 SD card at power-on for bootloader update images
+  (`Nboot.Bin`, `Stepldr.Bin`, `Uboot.bin`; strings: "Launch UBOOT from sd...",
+  "Not found UBOOT.BIN", "Not found fatfs").
+- The kernel ships `ark_dw_mmc.ko`; Linux mounts `/dev/mmcblk0p1` for media
+  access (the commented line in `rcS`, Launcher DiskScanner).
+
+So SD is a real mmc block device, not a USB emulation. Exact expected file
+layout on the card (root vs subdirectory, manifest name) still needs to be
+confirmed from `update_from_media_to_flash` or by a bench test.
+
 ## UBI geometry
 
 From `rootfs.img`:
