@@ -89,9 +89,11 @@ The handler names map the payload:
 The byte layout to field meaning is only described by the disassembly; the
 signal names in the symbol table are a good map of what is what.
 
-Still to determine: which decoded field is which signal (bit positions are
-known from the `ProcessData_0xNN` code; units/semantics need matching against
-the `HA2ENWidget` handlers and, ideally, a live capture).
+The full decoded field map is in [08-mcu-frame-map.md](08-mcu-frame-map.md):
+the Launcher ELF symbol table carries original names for every state field
+(`Protocol_ST::App::m_Speed`, `m_Gear`, `m_Led*`, `m_Battery`, ...), so every
+write can be annotated with its symbol. Still to determine: units/semantics
+(need checking against the `HA2ENWidget` handlers and a live capture).
 
 ## Writable `/data`
 

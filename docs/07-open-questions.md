@@ -5,9 +5,13 @@
 - Live confirmation that the head unit's instrument CAN messages change the
   5" theme: try setting `InsThemeValue` (`0x49C00028`) from the head unit, or
   sniff CAN while changing a cluster theme from the head unit.
-- MCU firmware protocol details (frames `0x02/0x04/0x05/0x06`). The Launcher
-  signal names are a good map, but the byte layout is only described by the
-  disassembly.
+- MCU field units/semantics: decoding is mapped in
+  [08-mcu-frame-map.md](08-mcu-frame-map.md); units and some odd values (e.g.
+  `<= 80 -> *100` scaling, what writes `infoID`) still need live confirmation.
+- Cluster ingress for modding on the real car: per owner info there is no USB
+  port on the cluster; it has an SD-card reader for firmware updates, OTA can
+  update it, and BYD service uses VDS2100 over CAN. The SD-card update path is
+  the one to investigate for flashing a custom rootfs.
 - A working cross toolchain + Qt 4.7.4 headers to rebuild the app.
 - Whether `/dev/xs508` is a real touch panel on the Atto 3 cluster or a
   shared-SDK leftover.

@@ -14,10 +14,11 @@ Tested against:
 
 | Path | Contents |
 |---|---|
-| `docs/README.md` | Analysis split by topic: architecture, app/MCU data path, themes, update/flashing, UI/layout/animations, modding options |
+| `docs/README.md` | Analysis split by topic: architecture, app/MCU data path, themes, update/flashing, UI/layout/animations, modding options, generated MCU frame map |
 | `tools/qres.py` | Qt binary resource (`.rcc`) lister, extractor and re-packer (Qt4 v1 and Qt5 v2/v3 readers) |
 | `tools/banii.py` | `bootanimation` (BANII JPEG frame container) unpack/pack |
 | `tools/rebuild_ubi.sh` | Rebuilds the cluster rootfs UBI image from an overlay directory (mtd-utils in Docker) |
+| `tools/mcu_field_map.py`, `tools/gen_mcu_frame_map.py` | Symbolic bitfield tracer for the MCU frame decoders; regenerates `docs/08-mcu-frame-map.md` and `docs/mcu_state_draft.h` from the Launcher ELF |
 
 ## Short version
 
