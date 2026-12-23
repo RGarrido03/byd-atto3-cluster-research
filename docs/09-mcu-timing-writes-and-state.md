@@ -134,3 +134,124 @@ functions is the same message id decoded in
 [08-mcu-frame-map.md](08-mcu-frame-map.md) class 1 (0x28, 0x64..0x69,
 0x78..0x8a). Most of those selector values map to UI sub-screens as well as to
 the payload fields decoded there.
+
+## 4. Field semantics, enums and units
+
+Decoded from the widget update code (functions named below, addresses in this
+build). Raw frame reads use `srcDataBuf` (`0x1cec6c`) offsets directly; the
+decoded field names/offsets are as in
+[08-mcu-frame-map.md](08-mcu-frame-map.md).
+
+### Gear (`m_Gear` = frame 0 byte 4 & 7)
+
+`HA2ENWidget::setGearPixmap(int)` (0x12fd5c), called from
+`onMainInterfaceFifthFrameChanged` (uses `frame0.b4 & 7`; skipped when
+`m_WorkMode == 1`):
+
+| Value | Display |
+|---|---|
+| 0 | `Gear_P.png` + `gear_changed_p.png` |
+| 1 | `Gear_R.png` + `gear_changed_r.png` |
+| 2 | `Gear_N.png` + `gear_changed_n.png` |
+| 3 | `Gear_D.png` + `gear_changed_d.png` |
+| 4, 5, 6 | blank (all gear labels cleared) |
+| >= 7 | ignored (no change) |
+
+The `gear_changed_*` popup is hidden by a 2 s timer (`hideGearChangedUi`), the
+eco/sport frame popup by a 250 ms timer (`hideEcoOrSportFrame`).
+
+### Units / enum values
+
+| Field | Source | Values -> unit (image) |
+|---|---|---|
+| `m_PowerUnit` | frame0 b2 bit2 | 0 = kW (`PowerUnit_KW.png`), 1 = HP (`PowerUnit_HP.png`) |
+| `m_TyUnit` | frame0 b2[1:0] | 0 = kPa (`Tire_kPa.png`), 1 = bar (`Tire_bar.png`), 2 = psi (`Tire_psi.png`) |
+| `m_TripUnit` | frame0 b2 bit3 | 0 = metric (km, kWh: `UnitKM.png`, `EleBkWh.png`), 1 = imperial (miles, HP·h: `UnitMiles.png`, `EleBHPh.png`) |
+| `m_TempUnit` | frame0 b2 bit4 | 0 = °C (`Temp_unit.png`), 1 = °F (`Temp_unit1.png`) |
+| `m_TyTempUnit` | frame3 b3 bit7 | 0 = °C (`HA2ENTemp_unit.png`), 1 = °F (`HA2ENTemp_unit2.png`) |
+| `m_SpeedUnit` | frame4 b0 bit0 | 0 = km/h (`Speed_unit0.png`), 1 = MPH (`Speed_unit1.png`) |
+
+- **Speed (`m_Speed`, frame0 byte1)**: accepted only when `<= 240` (`0xF0`);
+  a larger value leaves the previous speed on screen. No km/h -> MPH
+  conversion in the UI - the raw byte is displayed directly and the unit icon
+  follows `m_SpeedUnit`. `m_SpeedON` (frame0 b0 bit7): when the bit is set,
+  `setSpeedValuePixmap` hides all speed labels (name is misleading; observed
+  behaviour is "hide speed").
+- **Cabin temperature (`m_TempertureDt`, frame0 b3[6:0], + `m_TempFlg`
+  b3 bit7)**: magnitude in whole degrees in the unit selected by `m_TempUnit`,
+  `m_TempFlg == 1` is negative. No offset or °C/°F arithmetic in the UI.
+  Special values: `123..125` ignored (stale last value kept), `126` -> `--`,
+  `127` -> blank.
+- **Speed/rotation scaled fields**: `m_RotationData` and `motorRPM` are the
+  byte `* 100` (see frame map).
+- **Trip (`m_TripMode` = frame0 b4[5:3])**: `setTripPixmap` maps 0,1,2 ->
+  `ODO.png`; 3 -> `TripA.png`; 4 -> `TripB.png`; >4 ignored. Trip value is a
+  24-bit little-endian integer from frame0 b5 (L), b6 (M), b7 (H); max
+  9,999,999 in mode 0, otherwise 999,999 (larger values keep previous).
+- **`m_Direction` (frame0 b0[6:3])**: decoded but no code in Launcher reads
+  it; purpose unknown/unused by the UI.
+- **`m_WorkMode` (frame0 b0[1:0])**: only values 1 and 2 are compared:
+  - `1` = off/power-off/charging path: all gauge handlers hide their widgets
+    (speed, temperature, gear, power, trip), info sub-screens return early,
+    background becomes `:/Bg/Black.png`.
+  - `2` = background/theme variant: selects `:/Bg/BGL.png` when frame4 b0 bit1
+    is set, else `:/Bg/BGD.png`; theme dir dark/light is also frame4 b0 bit1.
+  - `0` and `3` behave identically (default UI).
+
+### Tyre pressure fields (frame 2)
+
+Each wheel has an 11-bit raw value:
+`raw = L | (M << 8) | (H << 10)` where `L` is frame2 b0..b3, `M` is a 2-bit
+pair from b4, `H` is a bit from b7 (4..7) - see frame 2 in the frame map.
+Per wheel also `Type` (2-bit pair from b5), `Mode` (2-bit pair from b6),
+`Polar` (1 bit from b7 bits0..3).
+
+- `Mode`: colour/state path - 0 normal (`WTyre*.png`), 1 yellow/warning
+  (`YTyre*.png`), 2 red/alarm (`RTyre*.png`), 3 fallback shared path.
+- `TyUnit == 1` (bar): raw is displayed as `raw / 100` with two decimals
+  (raw 230 -> `2.30` bar, i.e. raw units are 0.01 bar / kPa). Other units
+  (kPa/psi) display raw as decimal integer; no psi conversion constant exists
+  in Launcher (likely the MCU sends the value in the selected unit).
+- Sentinels: `0x3FD` (1021) -> `Indirect.png`; `0x7FE` (2046) ->
+  `Nosignal.png`; `0x7FC` (2044) and `0x7FF` (2047) take special hide/alarm
+  paths.
+- `Type`: four branches (0 normal pressure display, 1 alternate pressure path
+  with separate cached value, 2 hides digits and shows warning angle icon,
+  3 uses cached values only). Exact protocol meaning not proven.
+- `Polar`: toggles visibility of a small label; meaning not proven.
+
+### `informationMode` sub-screens (`mainInterFaceShowIndex(infoID)`)
+
+`onInformationMode` passes frame 5 byte 1 (called `infoID`/`alertID`) to
+`mainInterFaceShowIndex(int)` (0x31ffc). Sub-widgets live inside
+`HA2ENWidget`: `+0x420` AlarmInfo, `+0x424` TotalAVG, `+0x428` Consumption,
+`+0x42c` NullInterface, `+0x430` Past50km, `+0x434` TravelTime, `+0x438`
+TirePressure, `+0x43c` ADASAEB, `+0x440..0x450` telephony, `+0x454`
+BatStatus, `+0x458` DrivingMileage, `+0x45c` AverageSpeed, `+0x460`
+SpeedUp, `+0x464` SpeedUpWidget, `+0x468` ThemeMode.
+
+| infoID (frame5 b1) | Result |
+|---|---|
+| 0 | `HA2ENTirePressureWidget` (+0x438), screen id 7 |
+| 1 | `HA2ENPast50kmWidget` (+0x430), id 6 |
+| 2 | `HA2ENTotalAVGWidget` (+0x424), id 3 |
+| 5 | close small widget only |
+| 6 | no child, id 1 |
+| 8 | `SpeedUpWidget` (+0x460), id 18 |
+| 9 | `HA2ENAverageSpeedWidget` (+0x45c), id 16 |
+| 10 | `HA2ENTravelTimeWidget` (+0x434), id 17 |
+| 11 | `HA2ENThemeModeWidget` (+0x468), id 20 |
+| 0xff | `HA2ENNullInterface` (+0x42c), id 15 |
+| 3, 4, 7 | no-op |
+
+All branches return early when `m_WorkMode == 1`.
+
+### Still open from this pass
+
+- Exact protocol meaning of tyre `Type` (2-bit) and `Polar` (1-bit), and
+  whether psi values are pre-converted by the MCU.
+- Meaning of UI->MCU write codes `0x10`/`0x20`/`0x30`.
+- `infoID` (`+0x197`) has no writer found in Launcher; `onInformationMode`
+  uses the raw frame5 b1 byte directly while `ProcessData_0x05` class 0
+  reads `infoID` from `+0x197`. (Verified: only `informationMode` at +0x196
+  is stored by `ProcessData_0x05`.)

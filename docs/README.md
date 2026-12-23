@@ -13,7 +13,7 @@ Topic-split notes from the firmware analysis. Start with the architecture.
 | [07-open-questions.md](07-open-questions.md) | What is still unverified and how to test it |
 | [08-mcu-frame-map.md](08-mcu-frame-map.md) | Generated MCU frame decode map: every written field with its original ELF symbol name, bit slice and condition (frames 0x00..0x06, including the multiplexed frame 0x05) |
 | [mcu_state_draft.h](mcu_state_draft.h) | Generated draft C layout of the decoded state struct (`Protocol_ST::App`), offsets verified with `offsetof` |
-| [09-mcu-timing-writes-and-state.md](09-mcu-timing-writes-and-state.md) | Polling timers (100 ms main poll, 50 ms LED poll), UI→MCU write commands, and the `informationMode` screen state machine |
+| [09-mcu-timing-writes-and-state.md](09-mcu-timing-writes-and-state.md) | Polling timers (100 ms main poll, 50 ms LED poll), UI→MCU write commands, `informationMode` screen state machine, plus field semantics/enums/units (gear, units, temperature, speed, tyre pressure) |
 
 Firmware packages analyzed:
 
