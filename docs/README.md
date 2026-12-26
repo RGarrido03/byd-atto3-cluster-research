@@ -15,6 +15,7 @@ Topic-split notes from the firmware analysis. Start with the architecture.
 | [mcu_state_draft.h](mcu_state_draft.h) | Generated draft C layout of the decoded state struct (`Protocol_ST::App`), offsets verified with `offsetof` |
 | [09-mcu-timing-writes-and-state.md](09-mcu-timing-writes-and-state.md) | Polling timers (100 ms main poll, 50 ms LED poll), UI→MCU write commands, `informationMode` screen state machine, plus field semantics/enums/units (gear, units, temperature, speed, tyre pressure) |
 | [10-adas-display.md](10-adas-display.md) | ADAS/AEB screen: which frame-5 fields feed the car, distance-zone and lane-line assets, and their exact value-to-asset mapping |
+| [11-mapping-backlog.md](11-mapping-backlog.md) | Remaining UI mapping backlog: traffic-sign recognition, turn signals/indicator LEDs, ACC/TJA/LDW, alarm/error messages, ECO/SPORT and charge screens |
 
 Firmware packages analyzed:
 
