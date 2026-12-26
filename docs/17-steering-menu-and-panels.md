@@ -217,3 +217,14 @@ These need an MCU/CAN capture or live test (or the emulator by injecting frame
 - Physical confirmation that tyre card is selected by `frame5.b1 == 0` when
   the menu key is pressed (the static code path is proven; the MCU output is
   inferred from the observed UI behaviour).
+
+
+## Emulator support
+
+The QEMU emulator exposes this mechanism in its tkinter **Drive** tab (with the
+ADAS overlay off): **Info card** selects `frame5.b1`, **Menu arrow hints** sets
+`frame5.b2=0x04`, and **Show ADAS overlay** toggles `frame5.b0` between `0`
+(normal cluster/cards) and `2` (ADAS overlay; `b1=alertID`, `b2` ADAS flags).
+CLI presets `tyres` (`b0=0,b1=0,b2=0`) and `tyres_menu`
+(`b0=0,b1=0,b2=0x04`) reproduce the first and second steering-wheel menu
+presses. See [16-emulator.md](16-emulator.md).

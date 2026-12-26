@@ -44,6 +44,22 @@ def drive():
     f[6] = [0x40, 0, 0, 0, 3, 0, 0, 0]
     return f
 
+def tyres():
+    f = drive()
+    # informationMode 0, infoID 0: tyre-pressure card, no ADAS overlay,
+    # menu arrows hidden (first steering-wheel menu press)
+    f[5] = [0, 0, 0, 0, 0, 0, 0, 0]
+    return f
+
+
+def tyres_menu():
+    f = tyres()
+    # second steering-wheel menu press: same tyre card with arrow hints on
+    # (frame5.b2 = 0x04 satisfies whole-byte and b2&4 checks)
+    f[5] = [0, 0, 0x04, 0, 0, 0, 0, 0]
+    return f
+
+
 def charging():
     f = drive()
     # frame5 class3 (charge) b1=1: 62%, time-known, power raw 123 -> 12.3 kW,
@@ -112,6 +128,8 @@ def speedup():
 PRESETS = {
     "blank": (blank, "all-zero valid frames (power-on/default 0 state)"),
     "drive": (drive, "main cluster + normal ADAS overlay (b0=2, alertID 0): BGD, 88 km/h, 32 kW, gear D, 78%, 412 km, 12:34, 22 C, ODO 12345, OK/NORMAL/Standard regen"),
+    "tyres": (tyres, "main cluster + tyre-pressure card (infoMode 0, infoID 0, arrows off)"),
+    "tyres_menu": (tyres_menu, "tyre-pressure card with up/down menu arrow hints (frame5.b2=0x04)"),
     "charging": (charging, "charge screen (b0=3,b1=1): 62%, 12.3 kW, 2 h 15 min"),
     "charge_connected": (charge_connected, "charging connection screen (b0=3,b1=0)"),
     "charge_wait": (charge_wait, "charging plan/wait screen: tomorrow 12:45"),

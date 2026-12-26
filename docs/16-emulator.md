@@ -134,7 +134,7 @@ the cluster on the next 100 ms poll. Tabs and editable fields:
 
 | Tab (screen) | Fields |
 |---|---|
-| **Drive** (`0,0` or normal ADAS `2,0`) | speed, gear P/R/N/D, cabin temp (+/-), power unit/gauge + **show power gauge**, temp unit, clock, battery % + show LED, range, **Drive mode Normal/ECO/SPORT**, **Regeneration None/Standard/High**, background BGD/BGL (`WorkMode 2`), light/day theme, trip mode/value + **show trip**, four tyre pressures, powertrain badge `None/EV/HEV`, position lamp, **OK**, **parking brake**, **AVH**, and the merged **ADAS controls** (overlay enable, alertID 0=normal/10 AEB/11 takeover/1-9 alarm, time/distance/override flags, TimeDis, distance zone, lanes, ego car) |
+| **Drive** (`0,0` or normal ADAS `2,0`) | speed, gear P/R/N/D, cabin temp (+/-), power unit/gauge + **show power gauge**, temp unit, clock, battery % + show LED, range, **Drive mode Normal/ECO/SPORT**, **Regeneration None/Standard/High**, background BGD/BGL (`WorkMode 2`), light/day theme, trip mode/value + **show trip**, four tyre pressures, powertrain badge `None/EV/HEV`, position lamp, **OK**, **parking brake**, **AVH**; **Steering cards** (when ADAS overlay is off): info-card selector `frame5.b1` and **Menu arrow hints** (`frame5.b2=0x04`); **merged ADAS controls** (overlay enable, alertID 0=normal/10 AEB/11 takeover/1-9 alarm, time/distance/override flags, TimeDis, distance zone, lanes, ego car) |
 | **Indicators** | all documented frame1 indicator LEDs: headlights/fog/turn signals, TPMS, ABS/brake/ESP/HDC, ACC/cruise/cruise control, PCW/BSD/GPF/ACC wait, EPS, SRS, charge/discharge/charge-connect, key, SVS, etc., plus LDW/TJA icon enums. Edits leave the visible screen as-is |
 | **Charging** (`3,1`) | battery %, power kW, time known + hours/minutes, power minus sign, warm prompt, SafeSOC %, plan date mode/month/day/hour/minute |
 | **Charge wait** (`3,4`) | battery %, start day mode/month/day/hour/minute, warm prompt, SafeSOC %, planned date/time |
@@ -184,6 +184,19 @@ cluster fields stay applied. The toolbar has **Screenshot** (saves
 > Drive tab now set `frame5 = [2, 0, 0x03, ...]` (Drive + normal ADAS); ticking
 > "Show ADAS overlay" off returns to `informationMode=0` (tyre page). alertID
 > 1-9/10/11 in the same tab are the alarm/AEB/takeover variants.
+>
+> **Steering-wheel menu / info cards:** Launcher never receives a steering-key
+> event. The MCU maps menu/up/down presses to `frame5` state; Launcher only
+> renders it. With ADAS off (`frame5.b0=0`), GUI **Info card** sets `b1`
+> (Tyre pressure 0, Past 50 km 1, Total average 2, Acceleration 8, Average
+> speed 9, Travel time 10, Theme mode 11, Close card 5, Base cluster 6,
+> NullInterface 0xff) and **Menu arrow hints** sets `b2 = 0x04` while on
+> (`b2=0` hides the arrows). First menu press → Tyre card (0) with arrows
+> off; second press → arrows on; steering-wheel up/down changes the card id.
+> Verified live in the GUI: tyre card + arrows, Past 50 km, Total average,
+> Average speed, Travel time, Theme mode, Acceleration, NullInterface.
+> See [17-steering-menu-and-panels.md](17-steering-menu-and-panels.md) for the
+> static proof and the cards whose arrow handlers are not connected.
 
 Display options:
 
@@ -249,6 +262,8 @@ Launcher consumes 0x00..0x06 and 0x08.
 |---|---|
 | `blank` | all-zero valid frames (default 0 state) |
 | `drive` | main cluster + normal ADAS overlay (`frame5 = 2,0,0x03,1,2,1,1,0`), BGD background (WorkMode 2), 88 km/h, 32 kW, gear D, 78%, 412 km, 12:34, 22 C, 230 kPa tyres, ODO 12345, OK / NORMAL / Standard regen, position lamp, no EV/HEV badge |
+| `tyres` | main cluster + tyre-pressure card without ADAS (`frame5 = 0,0,0,...`); first menu-press equivalent |
+| `tyres_menu` | tyre-pressure card with arrow hints (`frame5 = 0,0,0x04,...`); second menu-press equivalent |
 | `charging` | charge screen (`frame5.b0=3,b1=1`): 62%, 12.3 kW (raw 123), 2 h 15 min, SafeSOC 20%, plan 02/12 14:10 |
 | `charge_connected` | charging connection screen (`3,0`), 62% |
 | `charge_wait` | plan/wait screen (`3,4`): "Charging start time 12:45 Tomorrow", SafeSOC 20%, plan 14:10 12m 02d |

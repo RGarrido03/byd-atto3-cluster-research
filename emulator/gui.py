@@ -81,6 +81,21 @@ LED_ENUMS = [
     ("GPF", "gpf", 7, 6, ["Off", "On", "Green", "No change"]),
 ]
 
+# main info-card selector frame5.b1 when informationMode == 0 (ADAS off)
+CARD_CHOICES = [
+    ("Tyre pressure (0)", 0),
+    ("Past 50 km (1)", 1),
+    ("Total average (2)", 2),
+    ("Acceleration (8)", 8),
+    ("Average speed (9)", 9),
+    ("Travel time (10)", 10),
+    ("Theme mode (11)", 11),
+    ("Close card (5)", 5),
+    ("Base cluster (6)", 6),
+    ("NullInterface (0xff)", 0xff),
+]
+CARD_VALUES = dict(CARD_CHOICES)
+
 
 def clamp(v, lo, hi):
     return max(lo, min(hi, int(v)))
@@ -179,6 +194,10 @@ class App:
         self.avh = sv("Off")
         self.drive_mode = sv("Normal")
         self.regen = sv("Standard")
+
+        # Steering-menu info cards (informationMode 0; frame5 b1/b2)
+        self.card_choice = sv(CARD_CHOICES[0][0])
+        self.menu_arrows = bv(False)
 
         # ADAS normal/AEB fields (shown in the Drive tab; informationMode=2)
         self.adas_enabled = bv(True)
@@ -279,7 +298,7 @@ class App:
             fr.columnconfigure(i, weight=1)
         c0 = ttk.LabelFrame(fr, text="Gauges & driving"); c0.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
         c1 = ttk.LabelFrame(fr, text="Trip / tyres / status"); c1.grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
-        c2 = ttk.LabelFrame(fr, text="ADAS (alertID 0 = normal, no alert)"); c2.grid(row=0, column=2, sticky="nsew", padx=6, pady=6)
+        c2 = ttk.LabelFrame(fr, text="Steering cards / ADAS"); c2.grid(row=0, column=2, sticky="nsew", padx=6, pady=6)
 
         r = 0
         self._spin(c0, r, 0, "Speed (km/h)", self.speed, 0, 240); r += 1
@@ -314,6 +333,9 @@ class App:
         self._combo(c1, r, 0, "Auto Vehicle Hold (AVH)", self.avh, ["Off", "White", "Green"], 8); r += 1
 
         r = 0
+        self._combo(c2, r, 0, "Info card (ADAS off)", self.card_choice,
+                    [label for label, _ in CARD_CHOICES], 21); r += 1
+        self._check(c2, r, 0, "Menu arrow hints (frame5.b2=0x04)", self.menu_arrows, 2); r += 1
         self._check(c2, r, 0, "Show ADAS overlay in Drive (informationMode 2)", self.adas_enabled, 2); r += 1
         self._spin(c2, r, 0, "alertID (0 none, 1-9 alarm, 10 AEB, 11 takeover)", self.adas_alert, 0, 11); r += 1
         self._check(c2, r, 0, "Time interval enabled (b2.0)", self.adas_time_en, 2); r += 1
@@ -324,7 +346,7 @@ class App:
         self._spin(c2, r, 0, "Left lane (0..3, 4=hide)", self.adas_left, 0, 4); r += 1
         self._spin(c2, r, 0, "Right lane (0..3, 4=hide)", self.adas_right, 0, 4); r += 1
         self._combo(c2, r, 0, "Ego car position", self.adas_car, ["centre", "left", "right", "hide"], 8); r += 1
-        ttk.Label(c2, text="ADAS is only active while Launcher sees\ninformationMode=2; the real MCU sends that\nwhen ACC/ADAS is on. alertID=0 = normal view.",
+        ttk.Label(c2, text="Steering keys never reach Launcher: the MCU sets\nframe5.b0/b1/b2. With ADAS off: b1 = card id, b2=4\nshows arrows (1st menu press tyre+off, 2nd arrows).\nADAS only runs in informationMode=2; alertID 0 =\nnormal lanes/ego car (MCU enables it with ACC).",
                   foreground="#666", justify="left").grid(row=r, column=0, columnspan=2, sticky="w", padx=8, pady=(8, 4))
 
     def _build_indicators_tab(self, fr):
@@ -444,6 +466,8 @@ class App:
         self.active_tab = "Drive"
         self.payload_tab = "Drive"
         self.tab_state = {"Drive": list(self.frames[5])}
+        self.card_choice.set(CARD_CHOICES[0][0])
+        self.menu_arrows.set(False)
         self.updating = True
         self.notebook.select(TABS.index("Drive"))
         self.updating = False
@@ -552,6 +576,12 @@ class App:
             self.wait_day.set(f5[4] or 1)
             self.wait_hour.set(f5[5]); self.wait_min.set(f5[6])
 
+            # Steering-card controls (informationMode 0; b1=card, b2=arrows)
+            if f5[0] == 0:
+                label = next((label for label, val in CARD_CHOICES if val == f5[1]), None)
+                if label:
+                    self.card_choice.set(label)
+                self.menu_arrows.set(bool(f5[2]))
             # ADAS controls are in the Drive tab (frame5.0=2; alertID=0 normal)
             self.adas_enabled.set(f5[0] == 2)
             self.adas_alert.set(f5[1])
@@ -612,6 +642,8 @@ class App:
                 "min": clamp(self.plan_min.get(), 0, 59),
             }
             if self.active_tab == "Drive":
+                card_val = CARD_VALUES[self.card_choice.get()]
+                menu_arrows = bool(self.menu_arrows.get())
                 adas = {
                     "enabled": bool(self.adas_enabled.get()),
                     "alert": clamp(self.adas_alert.get(), 0, 11),
@@ -723,12 +755,18 @@ class App:
 
         # ---- active screen frame5 payload ----
         if self.active_tab == "Drive":
-            f5[0] = 2 if adas["enabled"] else 0
-            f5[1] = adas["alert"] if adas["enabled"] else 0
-            f5[2] = ((1 if adas["time_en"] else 0) | (2 if adas["dist_en"] else 0) |
-                     (0x10 if adas["override"] else 0))
-            f5[3] = adas["time"]; f5[4] = adas["dist"]; f5[5] = adas["left"]; f5[6] = adas["right"]
-            f5[7] = adas["car"]
+            if adas["enabled"]:
+                f5[0] = 2
+                f5[1] = adas["alert"]
+                f5[2] = ((1 if adas["time_en"] else 0) | (2 if adas["dist_en"] else 0) |
+                         (0x10 if adas["override"] else 0))
+                f5[3] = adas["time"]; f5[4] = adas["dist"]
+                f5[5] = adas["left"]; f5[6] = adas["right"]; f5[7] = adas["car"]
+            else:
+                f5[0] = 0
+                f5[1] = card_val
+                f5[2] = 0x04 if menu_arrows else 0
+                f5[3] = 0; f5[4] = 0; f5[5] = 0; f5[6] = 0; f5[7] = 0
         elif self.active_tab == "Charging":
             f5[0] = 3; f5[1] = 1
             f5[2] = chg["battery"]
@@ -808,6 +846,16 @@ def main():
             app.led_enums["bsd"].set("On"); app.ldw.set("Green"); app.apply_all()
             f = load_frames_bin(path)
             assert f[5][0] == 2 and f[1][0] & 1 and ((f[1][6] >> 6) & 3) == 2 and ((f[3][5] >> 2) & 3) == 1
+            # Steering menu: ADAS off -> tyre card, then arrows, then another card
+            app.notebook.select(TABS.index("Drive")); app.on_tab_changed()
+            app.adas_enabled.set(False); app.apply_all()
+            f = load_frames_bin(path); assert f[5][:3] == [0, 0, 0]
+            app.menu_arrows.set(True); app.apply_all()
+            f = load_frames_bin(path); assert f[5][:3] == [0, 0, 4]
+            app.card_choice.set("Past 50 km (1)"); app.apply_all()
+            f = load_frames_bin(path); assert f[5][:3] == [0, 1, 4]
+            app.adas_enabled.set(True); app.adas_alert.set(0); app.apply_all()
+            f = load_frames_bin(path); assert f[5][0] == 2 and f[5][1] == 0
             # Charging tab
             app.notebook.select(TABS.index("Charging")); app.on_tab_changed()
             app.chg_battery.set(77); app.chg_power_kw.set(45.6); app.apply_all()

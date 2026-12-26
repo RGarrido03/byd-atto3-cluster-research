@@ -47,6 +47,12 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(f[5], [3, 1, 80, 0, 12, 4, 30, 0])
         self.assertEqual(f[2][:4], [230, 230, 230, 230])
 
+    def test_steering_menu_presets(self):
+        t = scenarios.PRESETS["tyres"][0]()
+        self.assertEqual(t[5][:3], [0, 0, 0])       # tyre card, no arrows
+        m = scenarios.PRESETS["tyres_menu"][0]()
+        self.assertEqual(m[5][:3], [0, 0, 0x04])    # tyre card + arrows
+
 
 if __name__ == "__main__":
     unittest.main()
