@@ -255,3 +255,23 @@ All branches return early when `m_WorkMode == 1`.
   uses the raw frame5 b1 byte directly while `ProcessData_0x05` class 0
   reads `infoID` from `+0x197`. (Verified: only `informationMode` at +0x196
   is stored by `ProcessData_0x05`.)
+
+## 5. Energy recovery (regeneration) indicator: Standard vs High
+
+The "Standard" / "High" regeneration indicator is driven by **frame 3 byte 4
+bits [1:0]** — the decoded 2-bit field `m_LedFuel` (+0x166, despite the symbol
+name it is used for the energy-recovery display). `HA2ENWidget::
+onMainInterfaceFirstFrameChanged` reads it raw from `srcDataBuf + 0x1c`:
+
+| `frame3.b4[1:0]` | Icon shown |
+|---|---|
+| 0 | none (label `HA2ENWidget+0x2c8` hidden) |
+| 1 | `LedEnergyStandard_%1.png` (text "Standard") |
+| 2 | `LedEnergyLarger_%1.png` (text "High"; "Larger" is the internal BYD name) |
+| 3 | Standard is drawn, then High overwrites it — net result "High" |
+
+The `%1` suffix selects the day/night variant (`_dark.png` / `_light.png`)
+from the same theme flag used for the other LED icons. The images are just
+the words "Standard" and "High" (120x25 and 55x30 at WVGA); there is no
+numeric regen percentage, no bar and no thresholding in the cluster. The MCU
+sends the final 2-bit state.
