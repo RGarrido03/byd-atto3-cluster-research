@@ -329,18 +329,34 @@ def cmd_log(args):
 
 
 def cmd_gui(args):
-    candidates = [sys.executable, "/usr/bin/python3", shutil.which("python3")]
-    tkpy = None
+    # Prefer a modern Tk (>= 8.6).  macOS system Python's Tk 8.5 maps a blank,
+    # hung window on recent macOS versions; Homebrew Python 3.14 has Tk 9.1.
+    candidates = []
+    for name in ("python3.14", "python3.13", "python3.12", "python3.11", "python3.10"):
+        p = shutil.which(name)
+        if p:
+            candidates.append(p)
+    candidates += [sys.executable, "/opt/homebrew/bin/python3.14",
+                   "/opt/homebrew/opt/python@3.14/bin/python3.14", "/usr/bin/python3",
+                   shutil.which("python3")]
+    probe = "import tkinter as t; assert t.TkVersion >= 8.6"
+    tkpy = fallback = None
     seen = set()
     for c in candidates:
         if not c or c in seen or not Path(c).exists():
             continue
         seen.add(c)
-        if subprocess.run([c, "-c", "import tkinter"], capture_output=True).returncode == 0:
-            tkpy = c
-            break
+        try:
+            if subprocess.run([c, "-c", probe], capture_output=True, timeout=5).returncode == 0:
+                tkpy = c
+                break
+            if subprocess.run([c, "-c", "import tkinter"], capture_output=True, timeout=5).returncode == 0:
+                fallback = fallback or c
+        except subprocess.TimeoutExpired:
+            continue
+    tkpy = tkpy or fallback
     if not tkpy:
-        die("no Python with tkinter found (try /usr/bin/python3 or install python-tk)")
+        die("no Python with tkinter found (install python-tk / python3-tk)")
     res = subprocess.run([tkpy, str(HERE / "gui.py")])
     raise SystemExit(res.returncode)
 

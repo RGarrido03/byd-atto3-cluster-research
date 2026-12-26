@@ -64,7 +64,7 @@ needed. On another machine install:
 - Docker (builds the ARM cross toolchain/kernel; `setup.sh` runs containers)
 - `e2fsprogs` for host `mke2fs` (fallback: runs `mke2fs` in the builder image)
 - optional: a VNC viewer that supports unauthenticated VNC (macOS Screen Sharing prompts for a password; use the default cocoa window instead)
-- tkinter GUI: `emu.py gui` auto-selects `/usr/bin/python3` on macOS (Homebrew `python3` lacks `_tkinter`); on Linux install `python3-tk` if needed
+- tkinter GUI: `emu.py gui` auto-selects a Python with Tk >= 8.6 (here `/opt/homebrew/bin/python3.14`; Homebrew `python3` 3.15 lacks `_tkinter`, system Tk 8.5 hangs); on Linux install `python3-tk` if needed
 
 The extracted cluster rootfs must be at
 `drv/rootfs/1763745940/rootfs` (already present locally).
@@ -118,13 +118,17 @@ the tiny gfxdriver module).
 
 ```bash
 ./emulator/emu.py gui
-# equivalent if your default python3 lacks tkinter:
-# /usr/bin/python3 emulator/gui.py
+# or with an explicit Tk 8.6+ interpreter:
+# python3.14 emulator/gui.py
 ```
 
-`emu.py gui` picks a Python interpreter that has tkinter (on this Mac the
-Homebrew `python3` does not; `/usr/bin/python3` with Tk 8.5 does) and starts
-the emulator in a cocoa window if it is not already running. Changes are
+`emu.py gui` picks a Python interpreter with **Tk >= 8.6** and starts the
+emulator in a cocoa window if it is not already running. On this Mac the
+default Homebrew `python3` (3.15) has no tkinter, while `/usr/bin/python3`
+ships the deprecated system Tk 8.5 — its window stays blank/hung on macOS 27.
+A Python 3.14 with working Tk 9.x is installed here (for example
+`/opt/homebrew/bin/python3.14` or `~/.local/bin/python3.14`) and is selected
+automatically. Changes are
 encoded to `.emulator/share/frames.bin` live (180 ms debounce) and appear in
 the cluster on the next 100 ms poll. Tabs and editable fields:
 
@@ -258,7 +262,7 @@ the original Launcher).
 | `emulator/emu.py` | host CLI: `start`, `stop`, `status`, `set`, `shot`, `log`, `presets`, `setup` |
 | `emulator/scenarios.py` | preset definitions + JSON scenario loader/encoder |
 | `emulator/gui.py` | tkinter control panel for live individual MCU states (`emu.py gui`) |
-| `emulator/test_scenarios.py` | self-checks for frame checksums/presets/JSON (`python3 emulator/test_scenarios.py`; GUI self-check `/usr/bin/python3 emulator/gui.py --selftest`) |
+| `emulator/test_scenarios.py` | self-checks for frame checksums/presets/JSON (`python3 emulator/test_scenarios.py`; GUI self-check `python3.14 emulator/gui.py --selftest`) |
 | `emulator/setup.sh` | builds kernel/shim/gfxdriver/rootfs image into `.emulator/` |
 | `emulator/build/Dockerfile` | Debian cross-build container (ARMHF toolchain + kernel deps) |
 | `emulator/build/build-kernel.sh` | kernel config + `zImage` build |
