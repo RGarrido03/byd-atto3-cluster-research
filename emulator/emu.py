@@ -23,6 +23,7 @@ KERNEL = OUT / "zImage"
 SERIAL = BUILD / "serial.log"
 QMP_SOCK = BUILD / "qmp.sock"
 QMP_PID = BUILD / "qemu.pid"
+QEMU_LOG = BUILD / "qemu.log"
 WRITES = SHARE / "i2c_writes.log"
 LIFETIME = 3600
 
@@ -192,7 +193,9 @@ def wait_boot(pid):
             break
         time.sleep(0.1)
     if not marker:
-        die("guest did not reach launcher startup:\n" + tail(SERIAL, 40))
+        extra = "\n".join(x for x in (tail(SERIAL, 40), tail(QEMU_LOG, 30)) if x)
+        stop_emulator(quiet=True)
+        die("guest did not reach launcher startup:\n" + extra)
     if marker.startswith("starting replacement"):
         time.sleep(2.5)
     else:
@@ -217,7 +220,7 @@ def cmd_start(args):
         die("emulator already running; use './emulator/emu.py stop' first")
     ensure_built()
     SHARE.mkdir(parents=True, exist_ok=True)
-    for p in (SERIAL, QMP_SOCK, QMP_PID, WRITES):
+    for p in (SERIAL, QMP_SOCK, QMP_PID, QEMU_LOG, WRITES):
         p.unlink(missing_ok=True)
 
     # Reset custom launcher files so a previous run cannot leak into this one.
@@ -258,12 +261,18 @@ def cmd_start(args):
         "-serial", f"file:{SERIAL}",
         "-monitor", "none",
         "-qmp", f"unix:{QMP_SOCK},server=on,wait=off",
-        "-daemonize", "-pidfile", str(QMP_PID),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    if res.returncode != 0:
-        die(f"qemu failed to start:\n{res.stderr.strip()}")
-    pid = read_pid()
+    # Do not use -daemonize: cocoa's macOS UI cannot be initialized in a
+    # forked child. Popen + a pid file detaches cleanly for every backend.
+    with open(QEMU_LOG, "w") as logf:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=logf,
+                                stderr=logf, start_new_session=True)
+    pid = proc.pid
+    QMP_PID.write_text(f"{pid}\n")
+    time.sleep(0.3)
+    if proc.poll() is not None:
+        QMP_PID.unlink(missing_ok=True)
+        die(f"qemu failed to start:\n{tail(QEMU_LOG, 40)}")
     wait_boot(pid)
     print(f"emulator running (pid {pid}), scenario={args.scenario!r}"
           + (f", launcher={args.launcher}" if args.launcher else ", launcher=original /usr/bin/Launcher"))
@@ -331,9 +340,9 @@ def main():
     p.add_argument("--scenario", default="drive", help="preset name or scenario JSON (default: drive)")
     p.add_argument("--launcher", help="ARM32 launcher binary to run instead of /usr/bin/Launcher")
     p.add_argument("--launcher-args", default="", help="arguments passed to the replacement launcher")
-    p.add_argument("--display", choices=("vnc", "cocoa", "none"), default="vnc",
-                   help="display backend (default: vnc)")
-    p.add_argument("--vnc", default="127.0.0.1:1", help="VNC listen address (default: 127.0.0.1:1 -> port 5901)")
+    p.add_argument("--display", choices=("cocoa", "vnc", "none"), default="cocoa",
+                   help="display backend (default: cocoa native window; vnc/none for remote/headless)")
+    p.add_argument("--vnc", default="127.0.0.1:1", help="VNC listen address when --display vnc (default port 5901)")
     p.set_defaults(func=cmd_start)
 
     sp.add_parser("stop", help="stop QEMU").set_defaults(func=cmd_stop)

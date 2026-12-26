@@ -23,7 +23,7 @@ Firmware/extracted rootfs stays outside git (`.gitignore` already excludes
 | Root filesystem | original `drv/rootfs/1763745940/rootfs` copied into an ext4 image with a tiny `/opt/byd-emu` overlay (guest init, ARM preload shim, DirectFB gfxdriver) |
 | Display | QEMU `virtio-gpu-device` at 800x480, DRM fbdev `/dev/fb0` (XRGB8888/RGB32, stride 3200), DirectFB 1.7.4 `system=fbdev` + software rasterizer gfxdriver (`libdirectfb_emugfx.so`) |
 | Display transport | virtio-gpu framebuffer + fbcon triggers the initial DRM modeset; mmap writes from DirectFB are uploaded by DRM fbdev deferred I/O |
-| Viewer / capture | VNC (`vnc://127.0.0.1:5901` by default), optional QEMU cocoa window, or QMP `screendump` PNG via the host CLI |
+| Viewer / capture | native QEMU cocoa window (default), optional VNC (`--display vnc`, no auth, `127.0.0.1:5901`), or QMP `screendump` PNG via the host CLI |
 | Qt/DirectFB env | same `/etc/profile` variables (`QTDIR`, `QT_PLUGIN_PATH`, `QWS_DISPLAY=directfb:...`, `QT_QWS_FONTDIR`, `LD_LIBRARY_PATH`, `DBUS_ROOT`, `DFBARGS`), with `pixelformat=RGB32` because DRM fbdev has no alpha channel |
 | Cluster MCU | `LD_PRELOAD` ARM shim intercepts `/dev/i2c-0/1/2` `I2C_RDWR` (slave `0x77`); reads frames 0x00..0x0f from host-shared `/mnt/host/frames.bin`, logs UI writes to `/mnt/host/i2c_writes.log` |
 | Other devices | `/dev/ark_i2c_mcu` ioctl `0x4004aa00` returns 2; `/dev/ark_jpeg` ioctls `0x4004e00d/0f/10` return status 0; `/dev/xs508` ioctl `0x6011` succeeds; `/proc/display` accepts writes/reads |
@@ -63,7 +63,7 @@ needed. On another machine install:
 - `qemu-system-arm` (QEMU >= 8 with QMP `screendump` PNG support; 11.2 tested)
 - Docker (builds the ARM cross toolchain/kernel; `setup.sh` runs containers)
 - `e2fsprogs` for host `mke2fs` (fallback: runs `mke2fs` in the builder image)
-- optional: a VNC viewer (macOS Screen Sharing opens `vnc://127.0.0.1:5901`)
+- optional: a VNC viewer that supports unauthenticated VNC (macOS Screen Sharing prompts for a password; use the default cocoa window instead)
 
 The extracted cluster rootfs must be at
 `drv/rootfs/1763745940/rootfs` (already present locally).
@@ -85,9 +85,14 @@ the tiny gfxdriver module).
 
 ```bash
 # Boot the original Launcher with the "drive" scenario (88 km/h, gear D, 78%,
-# 412 km, 12:34, 22 C). VNC listens on 127.0.0.1:5901.
+# 412 km, 12:34, 22 C). Default is a native QEMU cocoa window (no password).
 ./emulator/emu.py start
-open vnc://127.0.0.1:5901
+
+# Optional VNC backend instead (QEMU VNC has no auth; use a viewer that
+# accepts no-auth, or use --display cocoa / --display none for screenshots):
+# ./emulator/emu.py start --display vnc   # vnc://127.0.0.1:5901
+# On macOS the built-in Screen Sharing app prompts for a password even though
+# QEMU advertises security type None; use --display cocoa instead.
 
 # Capture the current 800x480 display as PNG (QMP screendump)
 ./emulator/emu.py shot drive.png
@@ -106,9 +111,9 @@ open vnc://127.0.0.1:5901
 Display options:
 
 ```bash
-./emulator/emu.py start --display cocoa          # native QEMU window
+./emulator/emu.py start --display cocoa          # native QEMU window (default)
 ./emulator/emu.py start --display none           # headless, QMP shot only
-./emulator/emu.py start --vnc 127.0.0.1:2        # VNC display :2 (port 5902)
+./emulator/emu.py start --display vnc --vnc 127.0.0.1:2  # VNC :2 (port 5902)
 ```
 
 ## Testing a replacement launcher
@@ -141,7 +146,7 @@ Constraints for the replacement binary:
   stays disabled (`QWS_ARK_TOUCH_DEVICE` unset), but a new launcher can read
   evdev directly or use DirectFB's `linux_input` driver. QEMU input events
   (QMP `send-key` / `input-send-event`) were verified to reach event0/event1;
-  VNC uses the same QEMU input path.
+  VNC uses the same QEMU input path. The default cocoa window also sends keyboard/pointer directly.
 - MCU: `/dev/i2c-0` (also `-1/-2`) `I2C_RDWR` frames work through the shim;
   `/dev/ark_i2c_mcu`, `/dev/ark_jpeg`, `/dev/xs508`, `/proc/display` stubs are
   available to the dynamically linked launcher.
