@@ -288,7 +288,10 @@ not named in the binary; `0x3FF` sentinel shows `-1` digits.
   (`m_LedTUL`/`m_LedTUR`) for `LedTUL/TUR` labels — legacy copy-paste slot,
   no OTA data path found.
 - No frame-based steering-key/menu decoder found in Launcher; `m_LedKey`
-  (frame1 b5 bit1) is only a key indicator icon.
+  (frame1 b5 bit1) is only a key indicator icon. Steering-wheel menu actions
+  arrive only as MCU frame-5 state: `b1` infoID selects the card and raw `b2`
+  shows/hides its arrow hints; see
+  [17-steering-menu-and-panels.md](17-steering-menu-and-panels.md).
 
 ## 6. Alarm / error messages (`HA2ENAlarmInfoWidget`)
 

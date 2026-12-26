@@ -21,6 +21,7 @@ Topic-split notes from the firmware analysis. Start with the architecture.
 | [14-code-sweep-audit.md](14-code-sweep-audit.md) | Audit sweep of all state-accessing functions/resources; telephony overlays, MainWidget container, NullInterface, dead StartUpAnimation, non-MCU utility code |
 | [15-mermaid-flows.md](15-mermaid-flows.md) | Mermaid diagrams: system data flow, boot, MCU polling/timing, screen state machines, ADAS/alarm flows, theme/units, LED flow, SpeedUp animation |
 | [16-emulator.md](16-emulator.md) | QEMU driver-display emulator: original rootfs environment, virtual MCU/display/input, scenario presets, custom launcher testing, limitations |
+| [17-steering-menu-and-panels.md](17-steering-menu-and-panels.md) | Steering-wheel menu button path: no key decoder in Launcher; MCU drives frame5 `b1` infoID + `b2` arrow flag; `mainInterFaceShowIndex`/`showMenuIndex` card switching |
 
 Firmware packages analyzed:
 

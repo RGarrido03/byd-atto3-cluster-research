@@ -11,7 +11,7 @@ The MCU link is driven by two independent timers in `HA2ENWorksThread` and
 
 | Timer | Object | Interval | Starts in | Fires | Action |
 |---|---|---|---|---|---|
-| Main frame poll | `QTimer` at `HA2ENMainWidget+0x4c` | **100 ms** (10 Hz) | `HA2ENMainWidget::onRegisterResourceFinish()` (`QTimer::start(0x64)`) | `HA2ENMainWidget::onTimeOut()` → signal `startReadFrameData()` → slot `HA2ENWorksThread::onStartReadI2C()` | reads frames `0x00`..`0x06` via `Instrument::ReadFrame`, sends the 9-byte write `id 0`, calls `changeData()` |
+| Main frame poll | `QTimer` at `HA2ENMainWidget+0x4c` | **100 ms** (10 Hz) | `HA2ENMainWidget::onRegisterResourceFinish()` (`QTimer::start(0x64)`) | `HA2ENMainWidget::onTimeOut()` → signal `startReadFrameData()` → slot `HA2ENWorksThread::onStartReadI2C()` | reads frames `0x00`, `0x02`..`0x06` via `Instrument::ReadFrame` (frame `0x01` is read by the 50 ms LED poll below), sends the 9-byte write `id 0`, calls `changeData()` |
 | LED/extra poll | `QTimer` at `HA2ENWorksThread+0x08` | **50 ms** (20 Hz) | `HA2ENWorksThread::onLoadRcc()` after theme resources are loaded (`QTimer::start(0x32)`) | `HA2ENWorksThread::onLedTimer()` | reads frame `0x01` and frame `0x08`, then emits `ledDataChanged()` (connected to dozens of widget slots in `HA2ENMainWidget`'s constructor) |
 
 Other timers found in the UI (not MCU transport):
@@ -22,6 +22,12 @@ Other timers found in the UI (not MCU transport):
   and 250 ms → `hideEcoOrSportFrame()`.
 - `LauncherPrivate::initializeHandShakeTimer()` creates a 20 ms QTimer
   connected to a `Launcher` timeout slot (separate from the MCU poll).
+
+Note that `onStartReadI2C()` calls `changeData()` once per cycle, and the
+connections made in `HA2ENWorksThread::executeAllConnect()` run their
+`*Changed` handlers unconditionally on every 100 ms tick, not only when a byte
+value changed. See [17-steering-menu-and-panels.md](17-steering-menu-and-panels.md)
+for how that makes raw `frame5.b2` arrow flags update while the screen is open.
 
 ### Frame 0x08 and the `onled*FrameChanged` handlers
 
@@ -245,6 +251,12 @@ SpeedUp, `+0x464` SpeedUpWidget, `+0x468` ThemeMode.
 | 3, 4, 7 | no-op |
 
 All branches return early when `m_WorkMode == 1`.
+
+The arrow-hint labels on these cards are controlled separately by raw
+`frame5.b2` (`showMenuIndex()`; any non-zero shows both arrow labels on the
+tyre/trip cards). See
+[17-steering-menu-and-panels.md](17-steering-menu-and-panels.md) for the full
+steering-wheel menu -> frame5 -> panel-switch path.
 
 ### Still open from this pass
 
