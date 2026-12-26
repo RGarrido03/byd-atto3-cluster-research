@@ -19,6 +19,7 @@ Topic-split notes from the firmware analysis. Start with the architecture.
 | [12-feature-maps.md](12-feature-maps.md) | Feature maps: indicator LEDs, ACC/TJA/LDW, traffic-sign recognition, alarms/error messages, charge/discharge/power-off screens, ECO/SPORT, SpeedUp, traffic info, trip/consumption, VerInfo |
 | [13-alarm-map.md](13-alarm-map.md) | Extracted 252-row alarm ID -> icon/text asset map and special variants |
 | [14-code-sweep-audit.md](14-code-sweep-audit.md) | Audit sweep of all state-accessing functions/resources; telephony overlays, MainWidget container, NullInterface, dead StartUpAnimation, non-MCU utility code |
+| [15-mermaid-flows.md](15-mermaid-flows.md) | Mermaid diagrams: system data flow, boot, MCU polling/timing, screen state machines, ADAS/alarm flows, theme/units, LED flow, SpeedUp animation |
 
 Firmware packages analyzed:
 
