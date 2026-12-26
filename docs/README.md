@@ -18,6 +18,7 @@ Topic-split notes from the firmware analysis. Start with the architecture.
 | [11-mapping-backlog.md](11-mapping-backlog.md) | Remaining UI mapping backlog: traffic-sign recognition, turn signals/indicator LEDs, ACC/TJA/LDW, alarm/error messages, ECO/SPORT and charge screens |
 | [12-feature-maps.md](12-feature-maps.md) | Feature maps: indicator LEDs, ACC/TJA/LDW, traffic-sign recognition, alarms/error messages, charge/discharge/power-off screens, ECO/SPORT, SpeedUp, traffic info, trip/consumption, VerInfo |
 | [13-alarm-map.md](13-alarm-map.md) | Extracted 252-row alarm ID -> icon/text asset map and special variants |
+| [14-code-sweep-audit.md](14-code-sweep-audit.md) | Audit sweep of all state-accessing functions/resources; telephony overlays, MainWidget container, NullInterface, dead StartUpAnimation, non-MCU utility code |
 
 Firmware packages analyzed:
 
