@@ -328,6 +328,23 @@ def cmd_log(args):
         print(text)
 
 
+def cmd_gui(args):
+    candidates = [sys.executable, "/usr/bin/python3", shutil.which("python3")]
+    tkpy = None
+    seen = set()
+    for c in candidates:
+        if not c or c in seen or not Path(c).exists():
+            continue
+        seen.add(c)
+        if subprocess.run([c, "-c", "import tkinter"], capture_output=True).returncode == 0:
+            tkpy = c
+            break
+    if not tkpy:
+        die("no Python with tkinter found (try /usr/bin/python3 or install python-tk)")
+    res = subprocess.run([tkpy, str(HERE / "gui.py")])
+    raise SystemExit(res.returncode)
+
+
 def main():
     ap = argparse.ArgumentParser(description="BYD driver-display QEMU emulator control")
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -361,6 +378,8 @@ def main():
     p.add_argument("-n", "--lines", type=int, default=60)
     p.add_argument("--writes", action="store_true", help="show i2c_writes.log instead of serial")
     p.set_defaults(func=cmd_log)
+
+    sp.add_parser("gui", help="open tkinter GUI to edit MCU states live (starts emulator if stopped)").set_defaults(func=cmd_gui)
 
     args = ap.parse_args()
     args.func(args)

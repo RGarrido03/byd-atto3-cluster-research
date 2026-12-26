@@ -18,11 +18,13 @@ class ScenarioTests(unittest.TestCase):
 
     def test_drive_fields(self):
         f = scenarios.PRESETS["drive"][0]()
+        self.assertEqual(f[0][0] & 3, 2)    # WorkMode 2 -> BGD background
         self.assertEqual(f[0][1], 88)       # speed
         self.assertEqual(f[0][4] & 7, 3)    # gear D
         self.assertEqual(f[3][0], 78)       # battery %
         self.assertEqual(f[5][0], 0)        # main screen
         self.assertEqual(f[6][4], 3)        # language byte (raw)
+        self.assertEqual(f[1][6] & 0x0c, 0) # no EV/HEV badge
 
     def test_json_override(self):
         spec = {

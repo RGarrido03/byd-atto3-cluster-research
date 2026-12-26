@@ -64,6 +64,7 @@ needed. On another machine install:
 - Docker (builds the ARM cross toolchain/kernel; `setup.sh` runs containers)
 - `e2fsprogs` for host `mke2fs` (fallback: runs `mke2fs` in the builder image)
 - optional: a VNC viewer that supports unauthenticated VNC (macOS Screen Sharing prompts for a password; use the default cocoa window instead)
+- tkinter GUI: `emu.py gui` auto-selects `/usr/bin/python3` on macOS (Homebrew `python3` lacks `_tkinter`); on Linux install `python3-tk` if needed
 
 The extracted cluster rootfs must be at
 `drv/rootfs/1763745940/rootfs` (already present locally).
@@ -84,9 +85,14 @@ the tiny gfxdriver module).
 ## Quick start
 
 ```bash
-# Boot the original Launcher with the "drive" scenario (88 km/h, gear D, 78%,
-# 412 km, 12:34, 22 C). Default is a native QEMU cocoa window (no password).
+# Boot the original Launcher with the "drive" scenario (main BGD background,
+# 88 km/h, gear D, 78%, 412 km, 12:34, 22 C, no EV/HEV badge). Default is a
+# native QEMU cocoa window (no password).
 ./emulator/emu.py start
+
+# Edit individual MCU states live in a tkinter window (speed, battery, gear,
+# range, temps, tyres, charging, ADAS, alarm, power-off, discharge, SpeedUp):
+./emulator/emu.py gui
 
 # Optional VNC backend instead (QEMU VNC has no auth; use a viewer that
 # accepts no-auth, or use --display cocoa / --display none for screenshots):
@@ -97,7 +103,7 @@ the tiny gfxdriver module).
 # Capture the current 800x480 display as PNG (QMP screendump)
 ./emulator/emu.py shot drive.png
 
-# Switch MCU frames live; Launcher polls every 100 ms
+# Or inject a named preset/JSON scenario; Launcher polls every 100 ms
 ./emulator/emu.py set charging
 ./emulator/emu.py shot charging.png
 
@@ -107,6 +113,48 @@ the tiny gfxdriver module).
 ./emulator/emu.py status
 ./emulator/emu.py stop
 ```
+
+### tkinter state GUI
+
+```bash
+./emulator/emu.py gui
+# equivalent if your default python3 lacks tkinter:
+# /usr/bin/python3 emulator/gui.py
+```
+
+`emu.py gui` picks a Python interpreter that has tkinter (on this Mac the
+Homebrew `python3` does not; `/usr/bin/python3` with Tk 8.5 does) and starts
+the emulator in a cocoa window if it is not already running. Changes are
+encoded to `.emulator/share/frames.bin` live (180 ms debounce) and appear in
+the cluster on the next 100 ms poll. Tabs and editable fields:
+
+| Tab (screen) | Fields |
+|---|---|
+| **Drive** (`0,0`) | speed, gear P/R/N/D, cabin temp (+/-), power unit/gauge, temp unit, clock hour/minute, battery % + show LED, range km, background BGD/BGL (`WorkMode 2`), light/day theme, trip mode/value, four tyre pressures (kPa), powertrain badge `None/EV/HEV`, position lamp LED |
+| **Charging** (`3,1`) | battery %, power kW, time known + hours/minutes, power minus sign, warm prompt, SafeSOC %, plan date mode/month/day/hour/minute |
+| **Charge wait** (`3,4`) | battery %, start day mode/month/day/hour/minute, warm prompt, SafeSOC %, planned date/time |
+| **ADAS/AEB** (`2,10`) | alertID, time/distance enables, override, TimeDis, distance zone, left/right lane, ego car position |
+| **Alarm** (`1,134`) | alertID (0..251) and payload bytes b2/b3/b4 (ID 134 door/belt bits in comments) |
+| **Power-off** (`4,7`) | show time/mileage/consumption mask, hours, km, kWh |
+| **Discharge** (`5,1`) | battery %, discharged kWh, warm prompt 0/1 |
+| **SpeedUp** (`7,1`) | score sheet, timer seconds, road animation |
+
+Each tab keeps its own `frame5` payload state while switching; the shared main
+cluster fields stay applied. The toolbar has **Screenshot** (saves
+`.emulator/gui-shot.png`) and **Reset to drive**.
+
+> **Background looks black?** That is the Launcher's normal main-screen
+> fallback when `WorkMode = frame0.b0[1:0]` is `0`/`3` (no background pixmap).
+> The original car main background is selected by `WorkMode = 2`:
+> `frame4.b0 bit1=0` -> `:/Bg/BGD.png` (dark), `bit1=1` -> `:/Bg/BGL.png`
+> (light). It is not a GPU fault; the emulator renders the 800x480 BGD/BGL
+> image in software. The `drive` preset now uses `WorkMode=2`, and the GUI
+> **Main background** checkbox controls it.
+
+> **EV/HEV indicator:** the original Launcher draws `LedEV`/`LedHEV` only if
+> `frame1.b6` bit2/bit3 is set. A fully-EV car has no EV/HEV selector badge,
+> so those bits stay 0; the old `drive` preset incorrectly had EV (bit2) set.
+> The GUI exposes **Powertrain badge: None/EV/HEV** with `None` default.
 
 Display options:
 
@@ -171,7 +219,7 @@ Launcher consumes 0x00..0x06 and 0x08.
 | Preset | What it drives (visually verified with original Launcher) |
 |---|---|
 | `blank` | all-zero valid frames (default 0 state) |
-| `drive` | main cluster: 88 km/h, gear D, 78%, 412 km, 12:34, 22 C, 230 kPa tyres, EV/position lamps, 3.2 kW (`frame3.b6=32`) |
+| `drive` | main cluster with BGD background (WorkMode 2), 88 km/h, gear D, 78%, 412 km, 12:34, 22 C, 230 kPa tyres, position lamp, 3.2 kW (`frame3.b6=32`), no EV/HEV badge |
 | `charging` | charge screen (`frame5.b0=3,b1=1`): 62%, 12.3 kW (raw 123), 2 h 15 min, SafeSOC 20%, plan 02/12 14:10 |
 | `charge_connected` | charging connection screen (`3,0`), 62% |
 | `charge_wait` | plan/wait screen (`3,4`): "Charging start time 12:45 Tomorrow", SafeSOC 20%, plan 14:10 12m 02d |
@@ -209,6 +257,8 @@ the original Launcher).
 |---|---|
 | `emulator/emu.py` | host CLI: `start`, `stop`, `status`, `set`, `shot`, `log`, `presets`, `setup` |
 | `emulator/scenarios.py` | preset definitions + JSON scenario loader/encoder |
+| `emulator/gui.py` | tkinter control panel for live individual MCU states (`emu.py gui`) |
+| `emulator/test_scenarios.py` | self-checks for frame checksums/presets/JSON (`python3 emulator/test_scenarios.py`; GUI self-check `/usr/bin/python3 emulator/gui.py --selftest`) |
 | `emulator/setup.sh` | builds kernel/shim/gfxdriver/rootfs image into `.emulator/` |
 | `emulator/build/Dockerfile` | Debian cross-build container (ARMHF toolchain + kernel deps) |
 | `emulator/build/build-kernel.sh` | kernel config + `zImage` build |

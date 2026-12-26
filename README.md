@@ -60,7 +60,8 @@ by re-extracting the images and comparing every file.
 
 ```bash
 ./emulator/setup.sh                 # build kernel/shim/rootfs into .emulator
-./emulator/emu.py start             # original Launcher, drive scenario, VNC :5901
+./emulator/emu.py start             # original Launcher, drive scenario, native window
+./emulator/emu.py gui               # tkinter panel: edit speed/battery/tyres/etc live
 ./emulator/emu.py shot display.png  # QMP PNG screenshot (800x480)
 ./emulator/emu.py set charging      # switch MCU frames live
 ./emulator/emu.py stop

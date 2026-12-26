@@ -23,10 +23,12 @@ def blank():
 
 def drive():
     f = blank()
-    # frame0: WorkMode 0, 88 km/h, kPa/kW/metric/C, 22 C, gear D, trip 12345
-    f[0] = [0x00, 88, 0x00, 22, 0x03, 0x39, 0x30, 0x00]
-    # frame1: position lamp (b1.1), EV mode (b6.2)
-    f[1] = [0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00]
+    # frame0: WorkMode 2 (main BGD/BGL background), 88 km/h, kPa/kW/metric/C,
+    #         22 C, gear D, trip 12345
+    f[0] = [0x02, 88, 0x00, 22, 0x03, 0x39, 0x30, 0x00]
+    # frame1: position lamp (b1.1); no EV/HEV badge (fully-EV car has no
+    #         EV/HEV selector indicator)
+    f[1] = [0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
     # frame2: four tyres 230 (kPa; 11-bit raw = L + M<<8 + H<<10)
     f[2] = [230, 230, 230, 230, 0x00, 0x00, 0x00, 0x00]
     # frame3: battery 78%, oil mass 50, time 12:34, PowerON, 3.2 kW (32 raw)
@@ -108,7 +110,7 @@ def speedup():
 
 PRESETS = {
     "blank": (blank, "all-zero valid frames (power-on/default 0 state)"),
-    "drive": (drive, "main cluster: 88 km/h, gear D, 78%, 412 km, 12:34, 22 C"),
+    "drive": (drive, "main cluster: BGD background, 88 km/h, gear D, 78%, 412 km, 12:34, 22 C"),
     "charging": (charging, "charge screen (b0=3,b1=1): 62%, 12.3 kW, 2 h 15 min"),
     "charge_connected": (charge_connected, "charging connection screen (b0=3,b1=0)"),
     "charge_wait": (charge_wait, "charging plan/wait screen: tomorrow 12:45"),
