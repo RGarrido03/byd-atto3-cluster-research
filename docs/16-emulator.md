@@ -1,0 +1,234 @@
+# Driver-display emulator (QEMU)
+
+A full-system QEMU emulator for the 5" cluster that boots the **original
+extracted rootfs software environment** (glibc 2.27, Qt 4.7.4 QWS, DirectFB
+1.7.4, themes and `/usr/bin/Launcher`) on a modern ARM Linux kernel, with a
+virtual 800x480 display, virtual input devices and a controllable fake cluster
+MCU on I2C address `0x77`.
+
+It is meant for testing a replacement/new launcher without touching the car:
+the replacement gets the same Qt/DirectFB/fbdev environment and the same MCU
+frame protocol, while scenarios (`drive`, `charging`, `adas_aeb`, ...) can be
+switched live from the host.
+
+Firmware/extracted rootfs stays outside git (`.gitignore` already excludes
+`drv/` and `.emulator/`); only scripts and notes are committed.
+
+## What is emulated
+
+| Part | Implementation |
+|---|---|
+| CPU / board | QEMU `virt` machine, Cortex-A15 (ARMv7 ARMHF), 512 MiB RAM, 1 vCPU |
+| Kernel | minimal mainline Linux 6.6 ARM `zImage` built for `ARCH_VIRT` (not the original 3.4.0 ARK1680 kernel) |
+| Root filesystem | original `drv/rootfs/1763745940/rootfs` copied into an ext4 image with a tiny `/opt/byd-emu` overlay (guest init, ARM preload shim, DirectFB gfxdriver) |
+| Display | QEMU `virtio-gpu-device` at 800x480, DRM fbdev `/dev/fb0` (XRGB8888/RGB32, stride 3200), DirectFB 1.7.4 `system=fbdev` + software rasterizer gfxdriver (`libdirectfb_emugfx.so`) |
+| Display transport | virtio-gpu framebuffer + fbcon triggers the initial DRM modeset; mmap writes from DirectFB are uploaded by DRM fbdev deferred I/O |
+| Viewer / capture | VNC (`vnc://127.0.0.1:5901` by default), optional QEMU cocoa window, or QMP `screendump` PNG via the host CLI |
+| Qt/DirectFB env | same `/etc/profile` variables (`QTDIR`, `QT_PLUGIN_PATH`, `QWS_DISPLAY=directfb:...`, `QT_QWS_FONTDIR`, `LD_LIBRARY_PATH`, `DBUS_ROOT`, `DFBARGS`), with `pixelformat=RGB32` because DRM fbdev has no alpha channel |
+| Cluster MCU | `LD_PRELOAD` ARM shim intercepts `/dev/i2c-0/1/2` `I2C_RDWR` (slave `0x77`); reads frames 0x00..0x0f from host-shared `/mnt/host/frames.bin`, logs UI writes to `/mnt/host/i2c_writes.log` |
+| Other devices | `/dev/ark_i2c_mcu` ioctl `0x4004aa00` returns 2; `/dev/ark_jpeg` ioctls `0x4004e00d/0f/10` return status 0; `/dev/xs508` ioctl `0x6011` succeeds; `/proc/display` accepts writes/reads |
+| Input | QEMU `virtio-tablet-device` (`/dev/input/event0`, absolute pointer/touchscreen) and `virtio-keyboard-device` (`/dev/input/event1`) |
+| Host share | 9p virtio filesystem mounted at `/mnt/host` (frames, write log, replacement launcher binary) |
+
+The original `Launcher` is started **without arguments** (its `main()` parses
+only `-t:`/`-multimedia` and constructs `ArkApplication(..., GuiServer)`
+directly; passing `-qws` as in `/etc/profile` makes getopt print `invalid
+option -- 'q'` in this environment).
+
+### Why the kernel/setup has a few requirements
+
+- `-global virtio-mmio.force-legacy=false`: modern virtio is needed because
+  `virtio-gpu` rejects legacy virtio (`VIRTIO_F_VERSION_1` required); legacy
+  virtio-mmio on QEMU `virt` otherwise leaves fb/input unbound.
+- `CONFIG_COMPAT_32BIT_TIME=y`: glibc 2.27 uses the time32 syscalls
+  (`__NR_futex=240`, `clock_nanosleep`, ...); without it Launcher aborts with
+  `The futex facility returned an unexpected error code`.
+- `CONFIG_FRAMEBUFFER_CONSOLE=y`: generic DRM fbdev in Linux 6.6 only does the
+  initial connector modeset when fbcon takes over; without it `/dev/fb0` exists
+  as a shadow buffer but the QEMU scanout stays disabled/640x480.
+- `libdirectfb_gal.so` is removed from the runtime rootfs and replaced by
+  `libdirectfb_emugfx.so` (a no-acceleration DirectFB driver), because the
+  ARK1680 `galcore` hardware/GPU does not exist in QEMU. DirectFB still paints
+  everything through its software renderer into `/dev/fb0`.
+- `pixelformat=RGB32` matches QEMU's XRGB8888 fbdev; the original ARGB setting
+  made `FBIOPUT_VSCREENINFO` fail with `EINVAL` (`check_var` rejects format
+  changes).
+
+## Requirements
+
+Already present on this machine: `qemu-system-arm` (tested 11.2), Docker,
+Python 3, `mke2fs` (e2fsprogs), `curl`/`tar`/`xz`. No extra packages were
+needed. On another machine install:
+
+- `qemu-system-arm` (QEMU >= 8 with QMP `screendump` PNG support; 11.2 tested)
+- Docker (builds the ARM cross toolchain/kernel; `setup.sh` runs containers)
+- `e2fsprogs` for host `mke2fs` (fallback: runs `mke2fs` in the builder image)
+- optional: a VNC viewer (macOS Screen Sharing opens `vnc://127.0.0.1:5901`)
+
+The extracted cluster rootfs must be at
+`drv/rootfs/1763745940/rootfs` (already present locally).
+
+## Setup
+
+```bash
+# One-time (cached in .emulator/, ignored by git): builds Linux 6.6 zImage,
+# ARM preload shim, DirectFB emugfx driver, runtime rootfs and ext4 image.
+./emulator/setup.sh
+./emulator/setup.sh --force   # rebuild everything from scratch
+```
+
+Downloads cached under `.emulator/cache/`: `linux-6.6.tar.xz` (kernel.org)
+and the DirectFB 1.7.4 headers tarball (GitHub mirror; used only to compile
+the tiny gfxdriver module).
+
+## Quick start
+
+```bash
+# Boot the original Launcher with the "drive" scenario (88 km/h, gear D, 78%,
+# 412 km, 12:34, 22 C). VNC listens on 127.0.0.1:5901.
+./emulator/emu.py start
+open vnc://127.0.0.1:5901
+
+# Capture the current 800x480 display as PNG (QMP screendump)
+./emulator/emu.py shot drive.png
+
+# Switch MCU frames live; Launcher polls every 100 ms
+./emulator/emu.py set charging
+./emulator/emu.py shot charging.png
+
+# Logs / state / stop
+./emulator/emu.py log                 # QEMU serial + Launcher stderr
+./emulator/emu.py log --writes -n 10  # UI -> MCU I2C writes (heartbeat/id1)
+./emulator/emu.py status
+./emulator/emu.py stop
+```
+
+Display options:
+
+```bash
+./emulator/emu.py start --display cocoa          # native QEMU window
+./emulator/emu.py start --display none           # headless, QMP shot only
+./emulator/emu.py start --vnc 127.0.0.1:2        # VNC display :2 (port 5902)
+```
+
+## Testing a replacement launcher
+
+```bash
+./emulator/emu.py start --launcher ./path/to/my-launcher
+# or with arguments:
+./emulator/emu.py start --launcher ./path/to/my-launcher --launcher-args "--foo"
+```
+
+`guest-init` copies `/mnt/host/launcher` to `/tmp/custom-launcher` and runs it
+with the same Qt4/DirectFB env and `LD_PRELOAD=/opt/byd-emu/emu_hw.so`.
+
+Constraints for the replacement binary:
+
+- **ARM32 little-endian EABI5 hard-float**, dynamically linked against
+  libraries available in the rootfs (glibc 2.27, Qt 4.7.4, DirectFB 1.7.4,
+  libstdc++, ...). A binary built with a modern toolchain may reference
+  `GLIBC_2.34+` symbols and will not start under the rootfs glibc 2.27; build
+  with glibc <= 2.31 (e.g. Debian bullseye cross toolchain, verified with a
+  test binary requiring only `GLIBC_2.4`) or use the device's original
+  Buildroot 4.9.4-class toolchain/Qt headers.
+- A **static** ARM binary runs for framebuffer/evdev output, but `LD_PRELOAD`
+  does not apply, so it will not see the fake `/dev/i2c-*` MCU devices.
+- Display: `/dev/fb0` is 800x480, 32 bpp RGB32 (LE `BGRX`/`BGR` in memory,
+  stride 3200 bytes) with fbdev deferred I/O; a plain `mmap`/write is enough.
+  Qt4 QWS/DirectFB works automatically with the env from `guest-init`.
+- Input: `/dev/input/event0` = QEMU virtio tablet (absolute pointer + BTN_LEFT),
+  `/dev/input/event1` = virtio keyboard. The original Launcher's custom touch
+  stays disabled (`QWS_ARK_TOUCH_DEVICE` unset), but a new launcher can read
+  evdev directly or use DirectFB's `linux_input` driver. QEMU input events
+  (QMP `send-key` / `input-send-event`) were verified to reach event0/event1;
+  VNC uses the same QEMU input path.
+- MCU: `/dev/i2c-0` (also `-1/-2`) `I2C_RDWR` frames work through the shim;
+  `/dev/ark_i2c_mcu`, `/dev/ark_jpeg`, `/dev/xs508`, `/proc/display` stubs are
+  available to the dynamically linked launcher.
+
+Example `launcher.c` that opens `/dev/fb0` and `/dev/i2c-0` was verified
+end-to-end (compiled dynamically with Debian bullseye cross gcc; painted a
+gradient, `open("/dev/i2c-0")` returned the fake fd).
+
+## MCU scenarios
+
+`emulator/scenarios.py` encodes 16 frames × 9 bytes (8 data bytes + additive
+checksum = `frame_id + sum(data) mod 256`) and writes
+`.emulator/share/frames.bin`. The shim serves frames 0x00..0x0f; the original
+Launcher consumes 0x00..0x06 and 0x08.
+
+```bash
+./emulator/emu.py presets
+./emulator/emu.py set drive
+./emulator/emu.py set charging
+```
+
+| Preset | What it drives (visually verified with original Launcher) |
+|---|---|
+| `blank` | all-zero valid frames (default 0 state) |
+| `drive` | main cluster: 88 km/h, gear D, 78%, 412 km, 12:34, 22 C, 230 kPa tyres, EV/position lamps, 3.2 kW (`frame3.b6=32`) |
+| `charging` | charge screen (`frame5.b0=3,b1=1`): 62%, 12.3 kW (raw 123), 2 h 15 min, SafeSOC 20%, plan 02/12 14:10 |
+| `charge_connected` | charging connection screen (`3,0`), 62% |
+| `charge_wait` | plan/wait screen (`3,4`): "Charging start time 12:45 Tomorrow", SafeSOC 20%, plan 14:10 12m 02d |
+| `discharge` | V2L discharge screen (`5,1`): 45%, 100.0 kWh (raw 1000) |
+| `adas_aeb` | ADAS overlay (`2,10`, WorkMode 0): AEB icon, red car, orange zone, green lanes |
+| `alarm_door` | alarm screen (`1,134`): door/belt layout, all doors/hatches/belts open |
+| `poweroff` | power-off journey (`4,0x07`, WorkMode 1): 12.0 h, 162 km, 15.6 kWh |
+| `speedup` | SpeedUp/race screen (`7`): road animation (`frame4.b1=1`), score sheet, 05.45 s |
+
+Custom JSON scenarios extend a preset and override raw frames; bytes can be
+an 8-integer list or a 16-hex-digit string:
+
+```json
+{
+  "base": "drive",
+  "frames": {
+    "0": "00 64 00 16 03 00 00 00",
+    "5": [3, 1, 80, 0, 12, 4, 30, 0]
+  }
+}
+```
+
+```bash
+./emulator/emu.py set ./my-scenario.json
+```
+
+Note: frame 0x05 is multiplexed; see `docs/08-mcu-frame-map.md` and
+`docs/12-feature-maps.md` for class/selector meanings. The `adas_aeb` preset
+uses `informationMode=2`, alertID 10 and `WorkMode=0` (verified visually with
+the original Launcher).
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `emulator/emu.py` | host CLI: `start`, `stop`, `status`, `set`, `shot`, `log`, `presets`, `setup` |
+| `emulator/scenarios.py` | preset definitions + JSON scenario loader/encoder |
+| `emulator/setup.sh` | builds kernel/shim/gfxdriver/rootfs image into `.emulator/` |
+| `emulator/build/Dockerfile` | Debian cross-build container (ARMHF toolchain + kernel deps) |
+| `emulator/build/build-kernel.sh` | kernel config + `zImage` build |
+| `emulator/build/dfb-include/` | minimal DirectFB 1.7.4 build headers for the emugfx module |
+| `emulator/guest/emu_hw.c` | ARM `LD_PRELOAD` fake MCU/device shim |
+| `emulator/guest/dfb_emugfx.c` | minimal DirectFB software-only gfxdriver |
+| `emulator/guest/guest-init.sh` | PID 1 guest init: mounts, Qt env, launcher selection |
+| `.emulator/` (ignored) | cached sources, `out/zImage`, `rootfs.ext4`, `share/frames.bin`, logs, screenshots |
+
+## Limitations
+
+- No ARK1680 SoC peripherals: no `galcore` GPU, `ark_jpeg` H.264 codec, real
+  touchscreen controller, USB/SD update path, CAN gateway or MCU firmware.
+  `ark_jpeg`/`ark_i2c_mcu` ioctls are just successful stubs; GPU acceleration
+  is replaced by DirectFB software rendering. The original kernel 3.4.0 is
+  replaced by mainline 6.6 for QEMU `virt`.
+- MCU reads are always served with the checksums the host encoder computed;
+  there is no invalid-checksum/error-injection mode (to test error handling,
+  write a raw `frames.bin` with bad checksums directly).
+- The original Launcher has no active touch input (its own
+  `QWS_ARK_TOUCH_DEVICE` is unset); a new launcher must read evdev/tablet
+  (event0) or keyboard (event1) itself.
+- VNC/QMP capture and the CLI were tested on macOS arm64 with QEMU 11.2.0.
+  Screen recording/audio, suspend/resume and multi-display are not modelled.
+- The original Launcher startup animation (`START.mov`) and update daemon are
+  not run by `guest-init`; only the launcher UI and its Qt/DirectFB/MCU
+  environment are booted. `/etc/profile`, `appDaemon.sh` and `UsbMonitorUpdate`
+  are deliberately bypassed.

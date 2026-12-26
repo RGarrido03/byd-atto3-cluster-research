@@ -11,3 +11,6 @@ repo/
 .DS_Store
 __pycache__/
 *.pyc
+
+# emulator build cache, runtime rootfs and screenshots
+.emulator/

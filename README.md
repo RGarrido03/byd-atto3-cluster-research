@@ -19,6 +19,7 @@ Tested against:
 | `tools/banii.py` | `bootanimation` (BANII JPEG frame container) unpack/pack |
 | `tools/rebuild_ubi.sh` | Rebuilds the cluster rootfs UBI image from an overlay directory (mtd-utils in Docker) |
 | `tools/mcu_field_map.py`, `tools/gen_mcu_frame_map.py` | Symbolic bitfield tracer for the MCU frame decoders; regenerates `docs/08-mcu-frame-map.md` and `docs/mcu_state_draft.h` from the Launcher ELF |
+| `emulator/` | QEMU driver-display emulator: original rootfs software environment + virtual MCU/display/input, scenario injection and screenshots (see `docs/16-emulator.md`) |
 
 ## Short version
 
@@ -54,6 +55,20 @@ tools/rebuild_ubi.sh rootfs.img overlay/ rootfs_new.img
 A round-trip rebuild of the unmodified rootfs and a themed proof-of-concept
 (both exactly 85,196,800 bytes, same 650-PEB UBI layout) were verified locally
 by re-extracting the images and comparing every file.
+
+## Emulator quick start
+
+```bash
+./emulator/setup.sh                 # build kernel/shim/rootfs into .emulator
+./emulator/emu.py start             # original Launcher, drive scenario, VNC :5901
+./emulator/emu.py shot display.png  # QMP PNG screenshot (800x480)
+./emulator/emu.py set charging      # switch MCU frames live
+./emulator/emu.py stop
+```
+
+See [docs/16-emulator.md](docs/16-emulator.md) for architecture, presets,
+custom launcher testing and limitations. Requires Docker for the one-time
+build and `qemu-system-arm` >= 8 to run; no firmware is committed.
 
 ## Disclaimer
 
