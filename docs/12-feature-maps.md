@@ -33,13 +33,31 @@ shows, clear hides); no colour/blink variants. `m_LedTJAS` (frame1 b5 bit2) →
 
 ## 2. ACC / cruise / TJA / LDW
 
+### ADAS colour semantics (vehicle observation)
+
+The 2-bit ADAS state icons encode availability/activity, not just warning
+severity. Owner-observed behaviour on the car:
+
+| Colour | Meaning | Examples |
+|---|---|---|
+| Green | feature activated / actively controlling | ICC/ACC actively steering or accelerating (`LedACC.png`, `TJA_1.png`, `LDW_1.png`); green set-speed digits (`RanGreenDt*`) |
+| White/gray | feature on / available, idle | ICC/ACC enabled but not currently controlling (`WLedACC.png`, `TJA_2.png`, `LDW_3.png`); gray set-speed digits (`RanGrayDt*`) |
+| Orange/amber | feature unavailable / degraded | `LedACCAlert.png`, `TJA_3.png`, `LDW_2.png`; on the owner's car this appears together with the error alert “Intelligent camera is not available due to poor condition” |
+
+These three-state rules are vehicle knowledge, not derivable from Launcher
+alone. The exact alarm ID carrying the "Intelligent camera is not available
+due to poor condition" message is not mapped statically yet (alarm artwork is
+PNG assets). PCW/BSD/GPF warning LEDs also use yellow/orange/red variants with
+their own warning meanings; do not apply the availability rule blindly to
+those fields.
+
 ### ACC / cruise LEDs (`onledThirdFrameChanged` 0x119af0)
 
 Evaluated only when `HA2ENMainWidget+0x90 == 2`. Active = show, inactive = hide.
 
 | Field | Source | Asset |
 |---|---|---|
-| `m_LedACCFault` | frame1 b2 bit4 | `LedACCAlert.png` (orange) |
+| `m_LedACCFault` | frame1 b2 bit4 | `LedACCAlert.png` (orange: ACC unavailable/fault) |
 | `m_LedCruise` | frame1 b2 bit5 | `LedCurise.png` (green; sic, asset typo) |
 | `m_LedCruiseCtrol` | frame1 b2 bit6 | `LedCuriseSet.png` (green) |
 
@@ -49,12 +67,15 @@ Evaluated only when `HA2ENMainWidget+0x90 == 2`. Active = show, inactive = hide.
 
 Label `[+0x274]`, gated by `HA2ENMainWidget+0x50 == 0` and `+0x90 == 2`:
 
-| Value | Behaviour |
-|---:|---|
-| 0 | hide |
-| 1 | show `WLedACC.png` (grey) |
-| 2 | show `LedACC.png` (green) |
-| 3 | no-op (unchanged) |
+| Value | Behaviour | Vehicle meaning |
+|---:|---|---|
+| 0 | hide | system off / not available |
+| 1 | show `WLedACC.png` (gray/white) | ICC/ACC on, but not actively controlling |
+| 2 | show `LedACC.png` (green) | actively controlling (steering/ICC active) |
+| 3 | no-op (unchanged) | - |
+
+This field directly implements the observed ICC indicator rule: gray = on,
+green = actively controlling the steering wheel.
 
 No input path: Launcher has no steering-wheel/key-event decoder and sends no
 ACC/ICC commands (the only I2C writes are the heartbeat and the `0x10/0x20/0x30`
@@ -70,11 +91,14 @@ colour `(b0>>4)&3` in `[+0x80]` and speed in `[+0x90]`, calls
 hides the digits. In `setCRUISESpeedPixmap`:
 
 - if raw `srcDataBuf[0]&3 == 1` → hides labels `+0x2ac/+0x2b0/+0x2b4`;
-- colour mode 0 → hide all; 1 → `RanGrayDt%1.png`; 2 → `RanGreenDt%1.png`;
-  3 → no-op.
+- colour mode 0 → hide all; 1 → `RanGrayDt%1.png` (gray: set speed shown,
+  feature on/idle); 2 → `RanGreenDt%1.png` (green: actively controlling);
+  3 → no-op. There is no orange set-speed digit asset; `RanWhiteDt*` and
+  `RanDtMinus` are unreferenced leftovers.
 - digits shown as raw decimal value (0–9 units only, 10–99 tens/units,
-  100–255 hundreds/tens/units), no scaling or minus sign. `RanWhiteDt*` /
-  `RanDtMinus` are not used here.
+  100–255 hundreds/tens/units), no scaling or minus sign. The value is the
+  raw `frame4.b3` byte; no km/h↔mph conversion is done in Launcher (the speed
+  unit setting `frame4.b0 bit0` is handled separately for the main speed).
 
 ### TJA (`m_LedTJA`, frame3 b4[5:4]) and LDW (frame3 b5[3:2])
 
@@ -82,10 +106,11 @@ hides the digits. In `setCRUISESpeedPixmap`:
 
 - **LDW** reads raw `srcDataBuf[0x1d]` bits[3:2], cached in `[+0x418]`;
   runs before parent/workmode gates. 0 hides `[+0x288]`; 1 →
-  `LDW_1.png` (green); 2 → `LDW_2.png` (orange); 3 → `LDW_3.png` (grey).
+  `LDW_1.png` (green: active); 2 → `LDW_2.png` (orange: unavailable);
+  3 → `LDW_3.png` (gray: on/idle).
 - **TJA** reads raw `srcDataBuf[0x1c]` bits[5:4], after `+0x50==0` and
-  `m_WorkMode != 1`. 0 hides `[+0x284]`; 1 → `TJA_1.png` (green);
-  2 → `TJA_2.png` (grey); 3 → `TJA_3.png` (orange).
+  `m_WorkMode != 1`. 0 hides `[+0x284]`; 1 → `TJA_1.png` (green: active);
+  2 → `TJA_2.png` (gray: on/idle); 3 → `TJA_3.png` (orange: unavailable).
 - The same handler also updates `b4 bit2 → [+0x98]`, `b4 bit3 → [+0x70]`.
 
 ## 3. Unused ACC/notice fields

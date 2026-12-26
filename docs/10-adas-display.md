@@ -61,6 +61,18 @@ frame 4 byte 0 bit1 (the same day/night flag used for the theme: `dark` vs
 0xa8..0x10b (same y and size), `b7 == 3` hides it, `0`/`4` are the default
 position.
 
+## Colour semantics for status icons (separate from zone colours)
+
+Owner-observed vehicle semantics for the **ADAS status icons** (ICC/ACC
+indicator, TJA, LDW, set-speed digits): green = activated/actively
+controlling, white/gray = on/available but idle, orange/amber = unavailable or
+degraded (typically accompanied by the "Intelligent camera is not available
+due to poor condition" alert). See
+[12-feature-maps.md §2](12-feature-maps.md#2-acc--cruise--tja--ldw). This is
+distinct from the distance-zone red/orange/green values below, which are
+proximity-warning levels; whether the orange lane-line value (`L2`/`R2`) also
+means unavailable/degraded lane detection is not confirmed yet.
+
 ## Where thresholds would be
 
 There are none in the cluster: the comparisons in the handler are only
