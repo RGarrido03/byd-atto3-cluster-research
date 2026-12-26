@@ -56,6 +56,12 @@ Label `[+0x274]`, gated by `HA2ENMainWidget+0x50 == 0` and `+0x90 == 2`:
 | 2 | show `LedACC.png` (green) |
 | 3 | no-op (unchanged) |
 
+No input path: Launcher has no steering-wheel/key-event decoder and sends no
+ACC/ICC commands (the only I2C writes are the heartbeat and the `0x10/0x20/0x30`
+UI state messages). Steering-wheel ACC set / on-off goes directly to the
+vehicle/ADAS/CAN side; the cluster only receives the resulting LED/state and
+speed-set display fields from the MCU.
+
 ### Speed set value (`m_CRUISESpeed`, frame4 b3) + `m_CRUISEcolor` (frame4 b0[5:4])
 
 `onPowerSpeedFirstFrameChanged` (0x137548) reads raw frame4 b0/b3; stores
