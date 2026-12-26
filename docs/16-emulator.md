@@ -134,10 +134,10 @@ the cluster on the next 100 ms poll. Tabs and editable fields:
 
 | Tab (screen) | Fields |
 |---|---|
-| **Drive** (`0,0`) | speed, gear P/R/N/D, cabin temp (+/-), power unit/gauge, temp unit, clock hour/minute, battery % + show LED, range km, background BGD/BGL (`WorkMode 2`), light/day theme, trip mode/value, four tyre pressures (kPa), powertrain badge `None/EV/HEV`, position lamp LED |
+| **Drive** (`0,0` or normal ADAS `2,0`) | speed, gear P/R/N/D, cabin temp (+/-), power unit/gauge + **show power gauge**, temp unit, clock, battery % + show LED, range, **Drive mode Normal/ECO/SPORT**, **Regeneration None/Standard/High**, background BGD/BGL (`WorkMode 2`), light/day theme, trip mode/value + **show trip**, four tyre pressures, powertrain badge `None/EV/HEV`, position lamp, **OK**, **parking brake**, **AVH**, and the merged **ADAS controls** (overlay enable, alertID 0=normal/10 AEB/11 takeover/1-9 alarm, time/distance/override flags, TimeDis, distance zone, lanes, ego car) |
+| **Indicators** | all documented frame1 indicator LEDs: headlights/fog/turn signals, TPMS, ABS/brake/ESP/HDC, ACC/cruise/cruise control, PCW/BSD/GPF/ACC wait, EPS, SRS, charge/discharge/charge-connect, key, SVS, etc., plus LDW/TJA icon enums. Edits leave the visible screen as-is |
 | **Charging** (`3,1`) | battery %, power kW, time known + hours/minutes, power minus sign, warm prompt, SafeSOC %, plan date mode/month/day/hour/minute |
 | **Charge wait** (`3,4`) | battery %, start day mode/month/day/hour/minute, warm prompt, SafeSOC %, planned date/time |
-| **ADAS/AEB** (`2,10`) | alertID, time/distance enables, override, TimeDis, distance zone, left/right lane, ego car position |
 | **Alarm** (`1,134`) | alertID (0..251) and payload bytes b2/b3/b4 (ID 134 door/belt bits in comments) |
 | **Power-off** (`4,7`) | show time/mileage/consumption mask, hours, km, kWh |
 | **Discharge** (`5,1`) | battery %, discharged kWh, warm prompt 0/1 |
@@ -159,6 +159,31 @@ cluster fields stay applied. The toolbar has **Screenshot** (saves
 > `frame1.b6` bit2/bit3 is set. A fully-EV car has no EV/HEV selector badge,
 > so those bits stay 0; the old `drive` preset incorrectly had EV (bit2) set.
 > The GUI exposes **Powertrain badge: None/EV/HEV** with `None` default.
+>
+> **Power gauge not showing?** `frame3.b4 bit2` (`m_PowerON`, misleading name)
+> when **set** hides the power digits, unit and progress bar. The `drive`
+> preset and GUI now clear it (0 = show gauge) and expose a "Show power gauge"
+> checkbox. `frame3.b6` is kW; `frame6.b1 | frame6.b2<<8` is HP.
+>
+> **Trip mode/value not showing?** The trip readout is hidden unless raw
+> `frame6.b0 bit6` is set; `frame0.b4[5:3]` selects ODO/TripA/TripB and
+> `frame0.b5..b7` is the value. The `drive` preset sets bit6; GUI has "Show
+> trip".
+>
+> **Mode / regeneration / OK / parking / AVH:** Normal mode is `frame0.b2 bit6`
+> (`LedNomal`), ECO/SPORT are `frame1.b6` bits0/1; regeneration
+> Standard/High is `frame3.b4[1:0]`; OK is `frame1.b5 bit7`; parking brake is
+> `frame1.b2 bit0`; AVH is `frame1.b7[5:4]` (1 white, 2 green). All are
+> exposed in the Drive tab (the rest of the indicator LEDs are in Indicators).
+>
+> **ADAS normal merged into Drive:** the original Launcher only activates the
+> ADAS overlay widget while `informationMode == 2`; `alertID=0` is the normal
+> no-alert view (lanes, ego car, distance/time gap) over the main cluster. In
+> the car the MCU only switches to informationMode 2 when ACC/ADAS is active,
+> which is why it appears to need ACC. The emulator's `drive` preset and GUI
+> Drive tab now set `frame5 = [2, 0, 0x03, ...]` (Drive + normal ADAS); ticking
+> "Show ADAS overlay" off returns to `informationMode=0` (tyre page). alertID
+> 1-9/10/11 in the same tab are the alarm/AEB/takeover variants.
 
 Display options:
 
@@ -223,12 +248,12 @@ Launcher consumes 0x00..0x06 and 0x08.
 | Preset | What it drives (visually verified with original Launcher) |
 |---|---|
 | `blank` | all-zero valid frames (default 0 state) |
-| `drive` | main cluster with BGD background (WorkMode 2), 88 km/h, gear D, 78%, 412 km, 12:34, 22 C, 230 kPa tyres, position lamp, 3.2 kW (`frame3.b6=32`), no EV/HEV badge |
+| `drive` | main cluster + normal ADAS overlay (`frame5 = 2,0,0x03,1,2,1,1,0`), BGD background (WorkMode 2), 88 km/h, 32 kW, gear D, 78%, 412 km, 12:34, 22 C, 230 kPa tyres, ODO 12345, OK / NORMAL / Standard regen, position lamp, no EV/HEV badge |
 | `charging` | charge screen (`frame5.b0=3,b1=1`): 62%, 12.3 kW (raw 123), 2 h 15 min, SafeSOC 20%, plan 02/12 14:10 |
 | `charge_connected` | charging connection screen (`3,0`), 62% |
 | `charge_wait` | plan/wait screen (`3,4`): "Charging start time 12:45 Tomorrow", SafeSOC 20%, plan 14:10 12m 02d |
 | `discharge` | V2L discharge screen (`5,1`): 45%, 100.0 kWh (raw 1000) |
-| `adas_aeb` | ADAS overlay (`2,10`, WorkMode 0): AEB icon, red car, orange zone, green lanes |
+| `adas_aeb` | ADAS overlay (`2,10`): AEB icon, red car, orange zone, green lanes (same Drive screen, alertID 10) |
 | `alarm_door` | alarm screen (`1,134`): door/belt layout, all doors/hatches/belts open |
 | `poweroff` | power-off journey (`4,0x07`, WorkMode 1): 12.0 h, 162 km, 15.6 kWh |
 | `speedup` | SpeedUp/race screen (`7`): road animation (`frame4.b1=1`), score sheet, 05.45 s |

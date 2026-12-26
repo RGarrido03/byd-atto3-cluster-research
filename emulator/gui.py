@@ -16,21 +16,70 @@ sys.path.insert(0, str(HERE))
 import emu  # noqa: E402
 import scenarios  # noqa: E402
 
-TABS = ["Drive", "Charging", "Charge wait", "ADAS/AEB", "Alarm", "Power-off", "Discharge", "SpeedUp"]
+TABS = ["Drive", "Indicators", "Charging", "Charge wait", "Alarm",
+        "Power-off", "Discharge", "SpeedUp"]
 PRESET_BY_TAB = {
     "Charging": "charging",
     "Charge wait": "charge_wait",
-    "ADAS/AEB": "adas_aeb",
     "Alarm": "alarm_door",
     "Power-off": "poweroff",
     "Discharge": "discharge",
     "SpeedUp": "speedup",
 }
-TAB_MODE = {
-    "Drive": (0, 0), "Charging": (3, 1), "Charge wait": (3, 4),
-    "ADAS/AEB": (2, 10), "Alarm": (1, 134), "Power-off": (4, 7),
-    "Discharge": (5, 1), "SpeedUp": (7, 1),
-}
+
+# frame1 single-bit indicator LEDs (label, key, byte, bit)
+LED_SINGLE = [
+    ("Headlight / high beam", "headlight", 0, 0),
+    ("All-weather lights", "allweather", 0, 1),
+    ("Front fog", "frontfog", 0, 2),
+    ("Left turn", "tul", 0, 3),
+    ("Mud mode", "mud", 0, 4),
+    ("Sand mode", "sand", 0, 5),
+    ("Snow mode", "snow", 0, 6),
+    ("Right turn", "tur", 0, 7),
+    ("AFS", "afs", 1, 0),
+    ("Rear fog", "rearfog", 1, 3),
+    ("Charging LED", "charge_led", 1, 4),
+    ("PBF", "pbf", 1, 5),
+    ("PBOH", "pboh", 1, 6),
+    ("TPMS", "tpms", 1, 7),
+    ("Seat belt", "seatbelt", 2, 1),
+    ("Power limit", "powerlimit", 2, 2),
+    ("SRS", "srs", 2, 3),
+    ("ACC fault", "accfault", 2, 4),
+    ("Cruise", "cruise", 2, 5),
+    ("Cruise control", "cruisectrl", 2, 6),
+    ("Main alert", "mainalert", 2, 7),
+    ("Friction", "friction", 3, 0),
+    ("EPS", "eps", 3, 2),
+    ("Dynamo overheat", "dynamooh", 3, 3),
+    ("Drive motor temp overheat", "dyntpoh", 3, 4),
+    ("Water overheat", "wateroh", 3, 5),
+    ("Power brake", "powerbreak", 3, 6),
+    ("Charge connect", "chargeconnect", 3, 7),
+    ("Discharge LED", "discharge_led", 4, 0),
+    ("ESP OFF", "espoff", 4, 2),
+    ("ESP", "esp", 4, 3),
+    ("HDC", "hdc", 4, 4),
+    ("HDC fault", "hdcfault", 4, 5),
+    ("HDC set", "hdcset", 4, 6),
+    ("Oil pressure low", "oilpress", 4, 7),
+    ("Engine / SVS", "svs", 5, 0),
+    ("Key", "key", 5, 1),
+    ("TJAS", "tjas", 5, 2),
+    ("Traffic", "traffic", 5, 3),
+    ("ABS", "abs", 5, 4),
+    ("Brake", "brake", 5, 5),
+]
+
+# frame1 2-bit enum LEDs (label, key, byte, shift, values)
+LED_ENUMS = [
+    ("Auto lamp", "autolamp", 6, 4, ["Off", "On", "White", "Blue"]),
+    ("Blind spot (BSD)", "bsd", 6, 6, ["Off", "Yellow", "On", "Hidden"]),
+    ("ACC work wait", "accwait", 7, 0, ["Off", "White", "Green", "No change"]),
+    ("PCW", "pcw", 7, 2, ["Off", "On", "Red", "Yellow"]),
+    ("GPF", "gpf", 7, 6, ["Off", "On", "Green", "No change"]),
+]
 
 
 def clamp(v, lo, hi):
@@ -44,10 +93,7 @@ def load_frames_bin(path):
         return None
     if len(raw) != 144:
         return None
-    out = {}
-    for i in range(16):
-        out[i] = list(raw[i * 9:i * 9 + 8])
-    return out
+    return {i: list(raw[i * 9:i * 9 + 8]) for i in range(16)}
 
 
 class App:
@@ -56,15 +102,15 @@ class App:
         self.frames_path = Path(frames_path) if frames_path else emu.SHARE / "frames.bin"
         self.updating = False
         self.pending = None
-        self.tab_state = {}
         frames = load_frames_bin(self.frames_path) or scenarios.drive()
         self.frames = {i: list(frames.get(i, [0] * 8)) for i in range(16)}
         self.active_tab = self.tab_for_frames()
-        self.tab_state[self.active_tab] = list(self.frames[5])
+        self.payload_tab = self.active_tab
+        self.tab_state = {self.payload_tab: list(self.frames[5])}
 
         root.title("BYD cluster emulator - MCU control")
-        root.geometry("820x590")
-        root.minsize(760, 540)
+        root.geometry("1060x650")
+        root.minsize(980, 600)
 
         self._create_vars()
         self._build_ui()
@@ -77,7 +123,7 @@ class App:
         if b0 == 1:
             return "Alarm"
         if b0 == 2:
-            return "ADAS/AEB"
+            return "Drive"
         if b0 == 3 and b1 == 4:
             return "Charge wait"
         if b0 == 3:
@@ -92,9 +138,8 @@ class App:
 
     def default_payload(self, tab):
         if tab == "Drive":
-            return [0] * 8
-        preset = PRESET_BY_TAB[tab]
-        return list(scenarios.PRESETS[preset][0]()[5])
+            return list(scenarios.PRESETS["drive"][0]()[5])
+        return list(scenarios.PRESETS[PRESET_BY_TAB[tab]][0]()[5])
 
     # ---------------- tk variables ----------------
     def _create_vars(self):
@@ -108,26 +153,51 @@ class App:
         def sv(v=""):
             x = tk.StringVar(value=v); self.vars.append(x); return x
 
-        # shared/main cluster
+        # Drive/main cluster
         self.speed = iv()
         self.gear = sv("P")
         self.cabin_temp = iv()
         self.power_unit = sv("kW")
         self.power_val = iv()
+        self.show_power_gauge = bv(True)
         self.temp_unit = sv("°C")
-        self.trip_mode = sv("ODO")
-        self.trip_value = iv()
-        self.background = bv(True)
-        self.light_theme = bv(False)
         self.battery = iv()
         self.show_battery = bv(True)
         self.range_km = iv()
         self.clock_hour = iv()
         self.clock_min = iv()
+        self.background = bv(True)
+        self.light_theme = bv(False)
+        self.trip_mode = sv("ODO")
+        self.trip_value = iv()
+        self.show_trip = bv(True)
         self.tyre_fl = iv(); self.tyre_fr = iv(); self.tyre_bl = iv(); self.tyre_br = iv()
         self.badge = sv("None")
         self.position_lamp = bv(True)
-        # charging + plan (shared SafeSOC/plan with charge-wait)
+        self.ok_led = bv(True)
+        self.parking_brake = bv(False)
+        self.avh = sv("Off")
+        self.drive_mode = sv("Normal")
+        self.regen = sv("Standard")
+
+        # ADAS normal/AEB fields (shown in the Drive tab; informationMode=2)
+        self.adas_enabled = bv(True)
+        self.adas_alert = iv()
+        self.adas_time_en = bv(False)
+        self.adas_dist_en = bv(False)
+        self.adas_override = bv(False)
+        self.adas_time_val = iv()
+        self.adas_dist_val = iv()
+        self.adas_left = iv(); self.adas_right = iv()
+        self.adas_car = sv("centre")
+
+        # LEDs tab
+        self.led_vars = {key: bv(False) for _, key, _, _ in LED_SINGLE}
+        self.led_enums = {key: sv("Off") for _, key, _, _, _ in LED_ENUMS}
+        self.ldw = sv("Off")   # frame3.b5[3:2]: Off / Green / Orange / Grey
+        self.tja = sv("Off")   # frame3.b4[5:4]: Off / Green / Grey / Orange
+
+        # Charging + plan (SafeSOC/plan shared with charge-wait)
         self.chg_battery = iv()
         self.chg_power_kw = dv()
         self.chg_time_known = bv(True)
@@ -142,23 +212,13 @@ class App:
         self.wait_mode = sv("Today")
         self.wait_month = iv(1); self.wait_day = iv(1)
         self.wait_hour = iv(0); self.wait_min = iv(0)
-        # ADAS/AEB
-        self.adas_alert = iv()
-        self.adas_time_en = bv(False)
-        self.adas_dist_en = bv(False)
-        self.adas_override = bv(False)
-        self.adas_time_val = iv()
-        self.adas_dist_val = iv()
-        self.adas_left = iv(); self.adas_right = iv()
-        self.adas_car = sv("centre")
+
         # Alarm
         self.alarm_id = iv()
         self.alarm_b2 = iv(); self.alarm_b3 = iv(); self.alarm_b4 = iv()
         # Power-off
         self.po_time_en = bv(True); self.po_mileage_en = bv(True); self.po_cons_en = bv(True)
-        self.po_time_h = dv()
-        self.po_km = iv()
-        self.po_kwh = dv()
+        self.po_time_h = dv(); self.po_km = iv(); self.po_kwh = dv()
         # Discharge
         self.dis_battery = iv(); self.dis_kwh = dv(); self.dis_prompt = iv()
         # SpeedUp
@@ -175,7 +235,7 @@ class App:
         sp.grid(row=row, column=col + 1, sticky="w", padx=(0, 8), pady=3)
         return sp
 
-    def _combo(self, parent, row, col, label, var, values, width=9):
+    def _combo(self, parent, row, col, label, var, values, width=11):
         ttk.Label(parent, text=label).grid(row=row, column=col, sticky="w", padx=(8, 4), pady=3)
         cb = ttk.Combobox(parent, textvariable=var, values=values, state="readonly", width=width)
         cb.grid(row=row, column=col + 1, sticky="w", padx=(0, 8), pady=3)
@@ -185,10 +245,6 @@ class App:
         cb = ttk.Checkbutton(parent, text=label, variable=var)
         cb.grid(row=row, column=col, columnspan=colspan, sticky="w", padx=8, pady=3)
         return cb
-
-    def _section(self, parent, row, col, text, colspan=4):
-        ttk.Label(parent, text=text, font=("TkDefaultFont", 10, "bold")).grid(
-            row=row, column=col, columnspan=colspan, sticky="w", padx=8, pady=(8, 2))
 
     def _build_ui(self):
         top = ttk.Frame(self.root); top.pack(fill="x", padx=8, pady=(6, 2))
@@ -204,49 +260,107 @@ class App:
             fr = ttk.Frame(self.notebook)
             self.notebook.add(fr, text=name)
             self.tab_frames[name] = fr
-            self._build_tab(name, fr)
+            if name == "Drive":
+                self._build_drive_tab(fr)
+            elif name == "Indicators":
+                self._build_indicators_tab(fr)
+            else:
+                self._build_screen_tab(name, fr)
 
         self.status_bottom = ttk.Label(self.root, text="", anchor="w")
         self.status_bottom.pack(fill="x", padx=8, pady=(2, 6))
 
-        # Select initial tab before binding the event.
         self.notebook.select(TABS.index(self.active_tab))
         self.notebook.bind("<<NotebookTabChanged>>", self.on_tab_changed)
         self.update_top_status()
 
-    def _build_tab(self, name, fr):
-        if name == "Drive":
-            left = ttk.LabelFrame(fr, text="Cluster"); left.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
-            right = ttk.LabelFrame(fr, text="Trip / units / tyres / LEDs"); right.grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
-            fr.columnconfigure(0, weight=1); fr.columnconfigure(1, weight=1)
-            r = 0
-            self._spin(left, r, 0, "Speed (km/h)", self.speed, 0, 240); r += 1
-            self._combo(left, r, 0, "Gear", self.gear, ["P", "R", "N", "D"], 5); r += 1
-            self._spin(left, r, 0, "Cabin temp", self.cabin_temp, -40, 85); r += 1
-            self._combo(left, r, 0, "Power unit", self.power_unit, ["kW", "HP"], 5); r += 1
-            self._spin(left, r, 0, "Power gauge", self.power_val, 0, 255); r += 1
-            self._combo(left, r, 0, "Temp unit", self.temp_unit, ["°C", "°F"], 5); r += 1
-            self._check(left, r, 0, "Show battery % LED", self.show_battery); r += 1
-            self._spin(left, r, 0, "Battery %", self.battery, 0, 100); r += 1
-            self._spin(left, r, 0, "Range (km)", self.range_km, 0, 999); r += 1
-            self._spin(left, r, 0, "Clock hour", self.clock_hour, 0, 23); r += 1
-            self._spin(left, r, 0, "Clock minute", self.clock_min, 0, 59); r += 1
-            self._check(left, r, 0, "Main background (BGD/BGL, WorkMode 2)", self.background, 2); r += 1
-            self._check(left, r, 0, "Light/day background + theme (BGL)", self.light_theme, 2); r += 1
+    def _build_drive_tab(self, fr):
+        for i in range(3):
+            fr.columnconfigure(i, weight=1)
+        c0 = ttk.LabelFrame(fr, text="Gauges & driving"); c0.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
+        c1 = ttk.LabelFrame(fr, text="Trip / tyres / status"); c1.grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
+        c2 = ttk.LabelFrame(fr, text="ADAS (alertID 0 = normal, no alert)"); c2.grid(row=0, column=2, sticky="nsew", padx=6, pady=6)
 
-            r = 0
-            self._combo(right, r, 0, "Trip mode", self.trip_mode, ["ODO", "Trip A", "Trip B"], 7); r += 1
-            self._spin(right, r, 0, "Trip value", self.trip_value, 0, 9999999, width=10); r += 1
-            self._spin(right, r, 0, "Tyre FL (kPa)", self.tyre_fl, 0, 1021); r += 1
-            self._spin(right, r, 0, "Tyre FR (kPa)", self.tyre_fr, 0, 1021); r += 1
-            self._spin(right, r, 0, "Tyre BL (kPa)", self.tyre_bl, 0, 1021); r += 1
-            self._spin(right, r, 0, "Tyre BR (kPa)", self.tyre_br, 0, 1021); r += 1
-            self._combo(right, r, 0, "Powertrain badge", self.badge, ["None", "EV", "HEV"], 6); r += 1
-            self._check(right, r, 0, "Position lamp icon", self.position_lamp); r += 1
-            ttk.Label(right, text="Fully-EV cars use badge = None\n(the original Launcher draws EV/HEV\nonly if frame1.b6 bits 2/3 are set).",
-                      foreground="#666").grid(row=r, column=0, columnspan=2, sticky="w", padx=8, pady=(10, 4))
+        r = 0
+        self._spin(c0, r, 0, "Speed (km/h)", self.speed, 0, 240); r += 1
+        self._combo(c0, r, 0, "Gear", self.gear, ["P", "R", "N", "D"], 5); r += 1
+        self._spin(c0, r, 0, "Cabin temp", self.cabin_temp, -40, 85); r += 1
+        self._combo(c0, r, 0, "Power unit", self.power_unit, ["kW", "HP"], 5); r += 1
+        self._spin(c0, r, 0, "Power gauge value", self.power_val, 0, 255); r += 1
+        self._check(c0, r, 0, "Show power gauge (clear m_PowerON bit)", self.show_power_gauge, 2); r += 1
+        self._combo(c0, r, 0, "Temp unit", self.temp_unit, ["°C", "°F"], 5); r += 1
+        self._spin(c0, r, 0, "Battery %", self.battery, 0, 100); r += 1
+        self._check(c0, r, 0, "Show battery % LED", self.show_battery, 2); r += 1
+        self._spin(c0, r, 0, "Range (km)", self.range_km, 0, 999); r += 1
+        self._spin(c0, r, 0, "Clock hour", self.clock_hour, 0, 23); r += 1
+        self._spin(c0, r, 0, "Clock minute", self.clock_min, 0, 59); r += 1
+        self._combo(c0, r, 0, "Drive mode", self.drive_mode, ["Normal", "ECO", "SPORT"], 8); r += 1
+        self._combo(c0, r, 0, "Regeneration", self.regen, ["None", "Standard", "High"], 9); r += 1
+        self._check(c0, r, 0, "Main background (BGD/BGL, WorkMode 2)", self.background, 2); r += 1
+        self._check(c0, r, 0, "Light/day background + theme (BGL)", self.light_theme, 2); r += 1
 
-        elif name == "Charging":
+        r = 0
+        self._combo(c1, r, 0, "Trip mode", self.trip_mode, ["ODO", "Trip A", "Trip B"], 8); r += 1
+        self._spin(c1, r, 0, "Trip value", self.trip_value, 0, 9999999, width=10); r += 1
+        self._check(c1, r, 0, "Show trip (frame6.b0 bit6)", self.show_trip, 2); r += 1
+        self._spin(c1, r, 0, "Tyre FL (kPa)", self.tyre_fl, 0, 1021); r += 1
+        self._spin(c1, r, 0, "Tyre FR (kPa)", self.tyre_fr, 0, 1021); r += 1
+        self._spin(c1, r, 0, "Tyre BL (kPa)", self.tyre_bl, 0, 1021); r += 1
+        self._spin(c1, r, 0, "Tyre BR (kPa)", self.tyre_br, 0, 1021); r += 1
+        self._combo(c1, r, 0, "Powertrain badge", self.badge, ["None", "EV", "HEV"], 6); r += 1
+        self._check(c1, r, 0, "Position lamp icon", self.position_lamp); r += 1
+        self._check(c1, r, 0, "OK indicator", self.ok_led); r += 1
+        self._check(c1, r, 0, "Parking brake indicator", self.parking_brake); r += 1
+        self._combo(c1, r, 0, "Auto Vehicle Hold (AVH)", self.avh, ["Off", "White", "Green"], 8); r += 1
+
+        r = 0
+        self._check(c2, r, 0, "Show ADAS overlay in Drive (informationMode 2)", self.adas_enabled, 2); r += 1
+        self._spin(c2, r, 0, "alertID (0 none, 1-9 alarm, 10 AEB, 11 takeover)", self.adas_alert, 0, 11); r += 1
+        self._check(c2, r, 0, "Time interval enabled (b2.0)", self.adas_time_en, 2); r += 1
+        self._check(c2, r, 0, "Distance zone enabled (b2.1)", self.adas_dist_en, 2); r += 1
+        self._check(c2, r, 0, "Override / take-over (b2.4)", self.adas_override, 2); r += 1
+        self._spin(c2, r, 0, "TimeDis (0..3, 4=hide)", self.adas_time_val, 0, 4); r += 1
+        self._spin(c2, r, 0, "Distance zone (0..3, 4=hide)", self.adas_dist_val, 0, 4); r += 1
+        self._spin(c2, r, 0, "Left lane (0..3, 4=hide)", self.adas_left, 0, 4); r += 1
+        self._spin(c2, r, 0, "Right lane (0..3, 4=hide)", self.adas_right, 0, 4); r += 1
+        self._combo(c2, r, 0, "Ego car position", self.adas_car, ["centre", "left", "right", "hide"], 8); r += 1
+        ttk.Label(c2, text="ADAS is only active while Launcher sees\ninformationMode=2; the real MCU sends that\nwhen ACC/ADAS is on. alertID=0 = normal view.",
+                  foreground="#666", justify="left").grid(row=r, column=0, columnspan=2, sticky="w", padx=8, pady=(8, 4))
+
+    def _build_indicators_tab(self, fr):
+        # Split the single-bit list across 3 columns, then distribute enums.
+        for i in range(3):
+            fr.columnconfigure(i, weight=1)
+        headings = ["Lights & body", "Assist & warnings", "Vehicle status"]
+        frames = []
+        rows = []
+        for i, h in enumerate(headings):
+            f = ttk.LabelFrame(fr, text=h)
+            f.grid(row=0, column=i, sticky="nsew", padx=6, pady=6)
+            frames.append(f); rows.append(0)
+        chunk = (len(LED_SINGLE) + 2) // 3
+        for idx, (label, key, _byte, _bit) in enumerate(LED_SINGLE):
+            col = min(2, idx // chunk)
+            self._check(frames[col], rows[col], 0, label, self.led_vars[key]); rows[col] += 1
+        for idx, (label, key, _byte, _shift, values) in enumerate(LED_ENUMS):
+            col = idx % 3
+            self._combo(frames[col], rows[col], 0, label, self.led_enums[key], values, 12); rows[col] += 1
+        self._combo(frames[2], rows[2], 0, "LDW icon", self.ldw, ["Off", "Green", "Orange", "Grey"], 9); rows[2] += 1
+        self._combo(frames[2], rows[2], 0, "TJA icon", self.tja, ["Off", "Green", "Grey", "Orange"], 9); rows[2] += 1
+        ttk.Label(frames[2], text="Mode (Normal/ECO/SPORT), badge, OK, parking\nbrake and AVH are in the Drive tab, along with\npower gauge, trip and regeneration.",
+                  foreground="#666", justify="left").grid(row=rows[2], column=0, columnspan=2, sticky="w", padx=8, pady=(10, 4))
+
+    def _plan_widgets(self, p):
+        r = 0
+        self._spin(p, r, 0, "SafeSOC % (frame4.b7)", self.plan_safesoc, 0, 100); r += 1
+        self._combo(p, r, 0, "Plan date mode", self.plan_mode, ["Today", "Tomorrow", "Explicit date", "Hidden"], 12); r += 1
+        self._spin(p, r, 0, "Plan month", self.plan_month, 1, 12); r += 1
+        self._spin(p, r, 0, "Plan day", self.plan_day, 1, 31); r += 1
+        self._spin(p, r, 0, "Plan hour", self.plan_hour, 0, 23); r += 1
+        self._spin(p, r, 0, "Plan minute", self.plan_min, 0, 59); r += 1
+
+    def _build_screen_tab(self, name, fr):
+        if name == "Charging":
             l = ttk.LabelFrame(fr, text="Charging (frame5.b0=3, b1=1)"); l.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
             p = ttk.LabelFrame(fr, text="SafeSOC and scheduled plan (frame4 / frame5 b1=4)"); p.grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
             fr.columnconfigure(0, weight=1); fr.columnconfigure(1, weight=1)
@@ -272,18 +386,6 @@ class App:
             self._spin(l, r, 0, "Start minute", self.wait_min, 0, 59); r += 1
             self._spin(l, r, 0, "Warm prompt ID", self.chg_prompt, 0, 9); r += 1
             self._plan_widgets(p)
-        elif name == "ADAS/AEB":
-            l = ttk.LabelFrame(fr, text="ADAS / AEB overlay (frame5.b0=2)"); l.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
-            r = 0
-            self._spin(l, r, 0, "alertID (1-9 alarm, 10 AEB, 11 takeover)", self.adas_alert, 0, 11); r += 1
-            self._check(l, r, 0, "Time interval enabled (b2.0)", self.adas_time_en, 2); r += 1
-            self._check(l, r, 0, "Distance zone enabled (b2.1)", self.adas_dist_en, 2); r += 1
-            self._check(l, r, 0, "Override / take-over (b2.4)", self.adas_override, 2); r += 1
-            self._spin(l, r, 0, "TimeDis (0..3, 4=hide)", self.adas_time_val, 0, 4); r += 1
-            self._spin(l, r, 0, "Distance zone (0..3, 4=hide)", self.adas_dist_val, 0, 4); r += 1
-            self._spin(l, r, 0, "Left lane (0..3, 4=hide)", self.adas_left, 0, 4); r += 1
-            self._spin(l, r, 0, "Right lane (0..3, 4=hide)", self.adas_right, 0, 4); r += 1
-            self._combo(l, r, 0, "Ego car position", self.adas_car, ["centre", "left", "right", "hide"], 8); r += 1
         elif name == "Alarm":
             l = ttk.LabelFrame(fr, text="Alarm info (frame5.b0=1)"); l.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
             r = 0
@@ -315,15 +417,6 @@ class App:
             self._spin(l, r, 0, "Timer (seconds)", self.su_sec, 0, 99.99, 0.01, width=8); r += 1
             self._check(l, r, 0, "Road animation (frame4.b1=1)", self.su_anim, 2); r += 1
 
-    def _plan_widgets(self, p):
-        r = 0
-        self._spin(p, r, 0, "SafeSOC % (frame4.b7)", self.plan_safesoc, 0, 100); r += 1
-        self._combo(p, r, 0, "Plan date mode", self.plan_mode, ["Today", "Tomorrow", "Explicit date", "Hidden"], 12); r += 1
-        self._spin(p, r, 0, "Plan month", self.plan_month, 1, 12); r += 1
-        self._spin(p, r, 0, "Plan day", self.plan_day, 1, 31); r += 1
-        self._spin(p, r, 0, "Plan hour", self.plan_hour, 0, 23); r += 1
-        self._spin(p, r, 0, "Plan minute", self.plan_min, 0, 59); r += 1
-
     # ---------------- status / actions ----------------
     def update_top_status(self):
         pid = emu.running_pid()
@@ -349,6 +442,7 @@ class App:
         frames = scenarios.drive()
         self.frames = {i: list(frames[i]) for i in range(16)}
         self.active_tab = "Drive"
+        self.payload_tab = "Drive"
         self.tab_state = {"Drive": list(self.frames[5])}
         self.updating = True
         self.notebook.select(TABS.index("Drive"))
@@ -373,15 +467,21 @@ class App:
         new = TABS[idx]
         if new == self.active_tab:
             return
-        # Commit current tab edits before swapping frame5 payloads.
         self.apply_all(write=False)
-        self.tab_state[self.active_tab] = list(self.frames[5])
+        self.tab_state[self.payload_tab] = list(self.frames[5])
+        if new == "Indicators":
+            # Indicators edits shared fields; the visible screen stays as-is.
+            self.active_tab = "Indicators"
+            self.refresh_vars()
+            self.apply_all()
+            return
         self.active_tab = new
+        self.payload_tab = new
         first_visit = new not in self.tab_state
         if first_visit:
             self.tab_state[new] = self.default_payload(new)
             if new == "SpeedUp":
-                self.frames[4][1] = 1  # start road animation on first visit
+                self.frames[4][1] = 1
         self.frames[5] = list(self.tab_state[new])
         self.refresh_vars()
         self.apply_all()
@@ -398,10 +498,12 @@ class App:
             self.cabin_temp.set(-mag if (f0[3] & 0x80) else mag)
             self.power_unit.set("HP" if (f0[2] & 0x04) else "kW")
             self.power_val.set(f3[6])
+            self.show_power_gauge.set(not bool(f3[4] & 0x04))
             self.temp_unit.set("°F" if (f0[2] & 0x10) else "°C")
             tm = (f0[4] >> 3) & 7
             self.trip_mode.set({0: "ODO", 1: "ODO", 2: "ODO", 3: "Trip A", 4: "Trip B"}.get(tm, "ODO"))
             self.trip_value.set(f0[5] | (f0[6] << 8) | (f0[7] << 16))
+            self.show_trip.set(bool(f6[0] & 0x40))
             self.background.set((f0[0] & 3) == 2)
             self.light_theme.set(bool(f4[0] & 0x02))
             self.battery.set(f3[0])
@@ -415,8 +517,21 @@ class App:
             self.tyre_br.set(f2[3] | (((f2[4] >> 6) & 3) << 8) | (((f2[7] >> 7) & 1) << 10))
             self.badge.set("EV" if (f1[6] & 0x04) else ("HEV" if (f1[6] & 0x08) else "None"))
             self.position_lamp.set(bool(f1[1] & 0x02))
+            self.ok_led.set(bool(f1[5] & 0x80))
+            self.parking_brake.set(bool(f1[2] & 0x01))
+            avh = (f1[7] >> 4) & 3
+            self.avh.set(["Off", "White", "Green"][avh] if avh <= 2 else "Off")
+            self.drive_mode.set("SPORT" if (f1[6] & 0x02) else ("ECO" if (f1[6] & 0x01) else "Normal"))
+            regen = f3[4] & 3
+            self.regen.set({0: "None", 1: "Standard", 2: "High", 3: "High"}[regen])
+            for _label, key, byte, bit in LED_SINGLE:
+                self.led_vars[key].set(bool(f1[byte] & (1 << bit)))
+            for _label, key, byte, shift, values in LED_ENUMS:
+                self.led_enums[key].set(values[(f1[byte] >> shift) & 3])
+            self.ldw.set(["Off", "Green", "Orange", "Grey"][(f3[5] >> 2) & 3])
+            self.tja.set(["Off", "Green", "Grey", "Orange"][(f3[4] >> 4) & 3])
 
-            # charging / wait fields from raw frame5 bytes
+            # Charging / wait fields from raw frame5 bytes
             self.chg_battery.set(f5[2])
             raw = ((f5[3] >> 4) << 8) | f5[4]
             self.chg_power_kw.set(round(raw / 10.0, 1))
@@ -425,11 +540,11 @@ class App:
             self.chg_mins.set(f5[6])
             self.chg_power_minus.set(bool(f5[3] & 0x02))
             self.chg_prompt.set(f5[7])
-            # plan fields from frame4
+            # Plan fields from frame4
             self.plan_safesoc.set(f4[7])
             self.plan_mode.set(["Today", "Tomorrow", "Explicit date", "Hidden"][(f4[6] >> 6) & 3])
             self.plan_month.set(f4[4] & 0x0f or 1)
-            self.plan_day.set(((f4[0] >> 6) & 1) << 4 | ((f4[4] >> 4) & 0x0f) or 1)
+            self.plan_day.set((((f4[0] >> 6) & 1) << 4) | ((f4[4] >> 4) & 0x0f) or 1)
             self.plan_hour.set(f4[5] & 0x1f)
             self.plan_min.set(f4[6] & 0x3f)
             self.wait_mode.set(["Today", "Tomorrow", "Explicit date", "Hidden"][(f5[3] >> 2) & 3])
@@ -437,11 +552,16 @@ class App:
             self.wait_day.set(f5[4] or 1)
             self.wait_hour.set(f5[5]); self.wait_min.set(f5[6])
 
-            self.adas_alert.set(f5[1]); self.adas_time_en.set(bool(f5[2] & 1))
-            self.adas_dist_en.set(bool(f5[2] & 2)); self.adas_override.set(bool(f5[2] & 0x10))
+            # ADAS controls are in the Drive tab (frame5.0=2; alertID=0 normal)
+            self.adas_enabled.set(f5[0] == 2)
+            self.adas_alert.set(f5[1])
+            self.adas_time_en.set(bool(f5[2] & 1))
+            self.adas_dist_en.set(bool(f5[2] & 2))
+            self.adas_override.set(bool(f5[2] & 0x10))
             self.adas_time_val.set(f5[3]); self.adas_dist_val.set(f5[4])
             self.adas_left.set(f5[5]); self.adas_right.set(f5[6])
             self.adas_car.set(["centre", "left", "right", "hide"][f5[7]] if f5[7] <= 3 else "centre")
+
             self.alarm_id.set(f5[1]); self.alarm_b2.set(f5[2]); self.alarm_b3.set(f5[3]); self.alarm_b4.set(f5[4])
             self.po_time_en.set(bool(f5[1] & 1)); self.po_mileage_en.set(bool(f5[1] & 2)); self.po_cons_en.set(bool(f5[1] & 4))
             self.po_time_h.set(round((f5[2] | f5[3] << 8) / 10.0, 1))
@@ -455,8 +575,10 @@ class App:
             self.updating = False
 
     def apply_all(self, write=True):
-        """Read Tk vars and update frames (active tab's frame5 fields only)."""
+        """Read Tk vars and update frames. Shared fields apply always; only the
+        active screen's multiplexed frame5 payload is written."""
         self.pending = None
+        screen_tab = self.payload_tab if self.active_tab == "Indicators" else self.active_tab
         try:
             speed = clamp(self.speed.get(), 0, 240)
             gear = {"P": 0, "R": 1, "N": 2, "D": 3}[self.gear.get()]
@@ -470,6 +592,17 @@ class App:
             trip_max = 9999999 if trip_code == 0 else 999999
             trip = clamp(self.trip_value.get(), 0, trip_max)
             tyres = [clamp(x.get(), 0, 1021) for x in (self.tyre_fl, self.tyre_fr, self.tyre_bl, self.tyre_br)]
+            drive_mode = self.drive_mode.get()
+            regen_idx = {"None": 0, "Standard": 1, "High": 2}[self.regen.get()]
+            badge = {"None": 0, "EV": 0x04, "HEV": 0x08}[self.badge.get()]
+            avh_idx = ["Off", "White", "Green"].index(self.avh.get())
+            ldw_idx = ["Off", "Green", "Orange", "Grey"].index(self.ldw.get())
+            tja_idx = ["Off", "Green", "Grey", "Orange"].index(self.tja.get())
+            led_bits = [(byte, bit, bool(self.led_vars[key].get()))
+                        for _label, key, byte, bit in LED_SINGLE]
+            enum_vals = []
+            for _label, key, byte, shift, values in LED_ENUMS:
+                enum_vals.append((byte, shift, values.index(self.led_enums[key].get())))
             plan = {
                 "safesoc": clamp(self.plan_safesoc.get(), 0, 100),
                 "mode": ["Today", "Tomorrow", "Explicit date", "Hidden"].index(self.plan_mode.get()),
@@ -478,8 +611,19 @@ class App:
                 "hour": clamp(self.plan_hour.get(), 0, 23),
                 "min": clamp(self.plan_min.get(), 0, 59),
             }
-            # Values for the active tab are validated before touching frames.
-            if self.active_tab == "Charging":
+            if self.active_tab == "Drive":
+                adas = {
+                    "enabled": bool(self.adas_enabled.get()),
+                    "alert": clamp(self.adas_alert.get(), 0, 11),
+                    "time_en": bool(self.adas_time_en.get()), "dist_en": bool(self.adas_dist_en.get()),
+                    "override": bool(self.adas_override.get()),
+                    "time": clamp(self.adas_time_val.get(), 0, 4),
+                    "dist": clamp(self.adas_dist_val.get(), 0, 4),
+                    "left": clamp(self.adas_left.get(), 0, 4),
+                    "right": clamp(self.adas_right.get(), 0, 4),
+                    "car": ["centre", "left", "right", "hide"].index(self.adas_car.get()),
+                }
+            elif self.active_tab == "Charging":
                 chg = {
                     "battery": clamp(self.chg_battery.get(), 0, 100),
                     "raw": clamp(round(self.chg_power_kw.get() * 10), 0, 4095),
@@ -498,17 +642,6 @@ class App:
                     "hour": clamp(self.wait_hour.get(), 0, 23),
                     "min": clamp(self.wait_min.get(), 0, 59),
                     "prompt": clamp(self.chg_prompt.get(), 0, 9),
-                }
-            elif self.active_tab == "ADAS/AEB":
-                adas = {
-                    "alert": clamp(self.adas_alert.get(), 0, 11),
-                    "time_en": bool(self.adas_time_en.get()), "dist_en": bool(self.adas_dist_en.get()),
-                    "override": bool(self.adas_override.get()),
-                    "time": clamp(self.adas_time_val.get(), 0, 4),
-                    "dist": clamp(self.adas_dist_val.get(), 0, 4),
-                    "left": clamp(self.adas_left.get(), 0, 4),
-                    "right": clamp(self.adas_right.get(), 0, 4),
-                    "car": ["centre", "left", "right", "hide"].index(self.adas_car.get()),
                 }
             elif self.active_tab == "Alarm":
                 alarm = {"id": clamp(self.alarm_id.get(), 0, 251), "b2": clamp(self.alarm_b2.get(), 0, 255),
@@ -534,22 +667,31 @@ class App:
         f0, f1, f2, f3, f4, f5, f6 = (f[i] for i in range(7))
 
         # ---- shared main-cluster fields ----
-        wm = 1 if self.active_tab == "Power-off" else (2 if self.background.get() else 0)
-        f0[0] = (f0[0] & ~0x03) | wm
+        f0[0] = (f0[0] & ~0x03) | (1 if screen_tab == "Power-off" else (2 if self.background.get() else 0))
         f0[1] = speed
         mag = abs(cabin)
         f0[3] = (0x80 if cabin < 0 else 0) | (mag & 0x7f)
-        b2 = f0[2] & ~0x14
+        b2 = f0[2] & ~(0x04 | 0x10 | 0x40)
         if self.power_unit.get() == "HP": b2 |= 0x04
         if self.temp_unit.get() == "°F": b2 |= 0x10
+        if drive_mode == "Normal": b2 |= 0x40
         f0[2] = b2
         f0[4] = (f0[4] & ~0x3f) | gear | (trip_code << 3)
         f0[5] = trip & 0xff; f0[6] = (trip >> 8) & 0xff; f0[7] = (trip >> 16) & 0xff
 
-        lamp = 0x02 if self.position_lamp.get() else 0
-        f1[1] = (f1[1] & ~0x02) | lamp
-        badge = {"None": 0, "EV": 0x04, "HEV": 0x08}[self.badge.get()]
-        f1[6] = (f1[6] & ~0x0c) | badge
+        # frame1: LEDs, mode, badge, OK, parking, AVH
+        f1[1] = (f1[1] & ~0x02) | (0x02 if self.position_lamp.get() else 0)
+        modebits = 0x01 if drive_mode == "ECO" else (0x02 if drive_mode == "SPORT" else 0)
+        f1[6] = (f1[6] & ~0x0f) | modebits | badge
+        f1[5] = (f1[5] & ~0x80) | (0x80 if self.ok_led.get() else 0)
+        f1[2] = (f1[2] & ~0x01) | (0x01 if self.parking_brake.get() else 0)
+        for byte, bit, val in led_bits:
+            if val: f1[byte] |= (1 << bit)
+            else: f1[byte] &= ~(1 << bit)
+        f1[7] = (f1[7] & ~0x30) | ((avh_idx & 3) << 4)
+        for byte, shift, val in enum_vals:
+            mask = 3 << shift
+            f1[byte] = (f1[byte] & ~mask) | ((val & 3) << shift)
 
         # frame2: four 11-bit tyre pressures
         f2[:] = [0] * 8
@@ -564,17 +706,29 @@ class App:
         f3[2] = (f3[2] & 0xe0) | hour
         f3[3] = (f3[3] & 0xc0) | minute
         f3[6] = pwr
+        # frame3.b4: bits1:0 regen, bit2 m_PowerON (1 = hide power gauge),
+        #             bits5:4 TJA icon; frame3.b5[3:2] LDW icon.
+        b4_3 = f3[4] & ~(0x07 | 0x30)
+        b4_3 |= regen_idx | (0x04 if not self.show_power_gauge.get() else 0) | (tja_idx << 4)
+        f3[4] = b4_3
+        f3[5] = (f3[5] & ~0x0c) | (ldw_idx << 2)
+        f6[0] = (f6[0] & ~0x40) | (0x40 if self.show_trip.get() else 0)
         f6[1] = pwr & 0xff; f6[2] = (pwr >> 8) & 0xff
 
         f4[0] = (f4[0] & ~(0x80 | 0x08 | 0x04 | 0x02 | 0x40)) | (
             (0x80 if self.show_battery.get() else 0) |
-            ((range_km >> 8 & 0x03) << 2) |
+            (((range_km >> 8) & 0x03) << 2) |
             (0x02 if self.light_theme.get() else 0))
         f4[2] = range_km & 0xff
 
-        # ---- active screen frame5 fields ----
+        # ---- active screen frame5 payload ----
         if self.active_tab == "Drive":
-            f5[0] = 0; f5[1] = 0
+            f5[0] = 2 if adas["enabled"] else 0
+            f5[1] = adas["alert"] if adas["enabled"] else 0
+            f5[2] = ((1 if adas["time_en"] else 0) | (2 if adas["dist_en"] else 0) |
+                     (0x10 if adas["override"] else 0))
+            f5[3] = adas["time"]; f5[4] = adas["dist"]; f5[5] = adas["left"]; f5[6] = adas["right"]
+            f5[7] = adas["car"]
         elif self.active_tab == "Charging":
             f5[0] = 3; f5[1] = 1
             f5[2] = chg["battery"]
@@ -588,11 +742,6 @@ class App:
             f5[3] = ((wait["month"] & 0x0f) << 4) | ((wait["mode"] & 3) << 2)
             f5[4] = wait["day"]; f5[5] = wait["hour"]; f5[6] = wait["min"]; f5[7] = wait["prompt"]
             self._apply_plan(f4, plan)
-        elif self.active_tab == "ADAS/AEB":
-            f5[0] = 2; f5[1] = adas["alert"]
-            f5[2] = (1 if adas["time_en"] else 0) | (2 if adas["dist_en"] else 0) | (0x10 if adas["override"] else 0)
-            f5[3] = adas["time"]; f5[4] = adas["dist"]; f5[5] = adas["left"]; f5[6] = adas["right"]
-            f5[7] = adas["car"]
         elif self.active_tab == "Alarm":
             f5[0] = 1; f5[1] = alarm["id"]; f5[2] = alarm["b2"]; f5[3] = alarm["b3"]; f5[4] = alarm["b4"]
         elif self.active_tab == "Power-off":
@@ -608,20 +757,20 @@ class App:
             f5[0] = 7; f5[1] = 1 if su["scores"] else 0
             f5[2] = su["raw"] % 100; f5[3] = su["raw"] // 100
             f4[1] = 1 if su["anim"] else 0
+        # Indicators leaves frame5 (the visible screen) untouched.
 
-        self.tab_state[self.active_tab] = list(f5)
+        self.tab_state[self.payload_tab] = list(f5)
         if write:
             data = scenarios.encode(f)
             self.frames_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.frames_path.with_name(self.frames_path.name + ".tmp")
             tmp.write_bytes(data)
             os.replace(tmp, self.frames_path)
-            self.status_bottom.config(text=f"updated {time.strftime('%H:%M:%S')} - {self.active_tab} screen")
+            self.status_bottom.config(text=f"updated {time.strftime('%H:%M:%S')} - {self.active_tab} tab")
         return True
 
     def _apply_plan(self, f4, plan):
-        mode = plan["mode"]
-        f4[6] = (f4[6] & 0x3f) | ((mode & 3) << 6)
+        f4[6] = (f4[6] & 0x3f) | ((plan["mode"] & 3) << 6)
         f4[4] = ((plan["day"] & 0x0f) << 4) | (plan["month"] & 0x0f)
         f4[0] = (f4[0] & ~0x40) | (((plan["day"] >> 4) & 1) << 6)
         f4[5] = plan["hour"] & 0x1f
@@ -639,23 +788,35 @@ def main():
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "frames.bin"
             app = App(root, frames_path=path)
-            app.speed.set(123); app.battery.set(42); app.apply_all()
+            # default drive has normal ADAS overlay on (b0=2, alertID 0),
+            # power gauge visible, trip visible, regen Standard, OK/NORMAL on
+            app.apply_all()
+            f = load_frames_bin(path)
+            assert f[5][0] == 2 and f[5][1] == 0
+            assert (f[3][4] & 0x04) == 0 and (f[3][4] & 0x03) == 1
+            assert (f[6][0] & 0x40) and (f[1][5] & 0x80) and (f[0][2] & 0x40)
+            # edit drive fields
+            app.speed.set(123); app.battery.set(42); app.parking_brake.set(True)
+            app.avh.set("Green"); app.drive_mode.set("SPORT"); app.apply_all()
             f = load_frames_bin(path)
             assert f[0][1] == 123 and f[3][0] == 42
-            # switch tab and edit charge values
-            idx = TABS.index("Charging")
-            app.notebook.select(idx)
-            app.updating = False
-            app.on_tab_changed()
+            assert f[1][2] & 1 and (f[1][7] >> 4) == 2
+            assert (f[1][6] & 0x03) == 0x02 and not (f[0][2] & 0x40)
+            # Indicators tab edits LEDs without changing visible frame5
+            app.notebook.select(TABS.index("Indicators")); app.on_tab_changed()
+            app.led_vars["headlight"].set(True)
+            app.led_enums["bsd"].set("On"); app.ldw.set("Green"); app.apply_all()
+            f = load_frames_bin(path)
+            assert f[5][0] == 2 and f[1][0] & 1 and ((f[1][6] >> 6) & 3) == 2 and ((f[3][5] >> 2) & 3) == 1
+            # Charging tab
+            app.notebook.select(TABS.index("Charging")); app.on_tab_changed()
             app.chg_battery.set(77); app.chg_power_kw.set(45.6); app.apply_all()
             f = load_frames_bin(path)
             assert f[5][0] == 3 and f[5][1] == 1 and f[5][2] == 77 and f[5][4] == 200 and (f[5][3] >> 4) == 1
-            # ADAS tab and switch back preserves charge payload in tab_state
-            app.notebook.select(TABS.index("ADAS/AEB")); app.on_tab_changed()
-            app.adas_alert.set(10); app.adas_left.set(2); app.apply_all()
-            f = load_frames_bin(path); assert f[5][0] == 2 and f[5][5] == 2
-            app.notebook.select(idx); app.on_tab_changed()
-            assert app.frames[5][2] == 77 and app.chg_battery.get() == 77
+            app.notebook.select(TABS.index("Drive")); app.on_tab_changed()
+            f = load_frames_bin(path); assert f[5][0] == 2 and f[5][1] == 0 and app.speed.get() == 123
+            app.notebook.select(TABS.index("Charging")); app.on_tab_changed()
+            f = load_frames_bin(path); assert f[5][0] == 3 and f[5][2] == 77
             print("gui selftest OK")
         root.destroy()
         return
@@ -664,12 +825,13 @@ def main():
     if not no_start and emu.running_pid() is None:
         app.status_top.config(text="Starting emulator (cocoa window)...")
         root.update_idletasks()
+        import json
         spec = {"base": "blank", "frames": {}}
         for i, data in app.frames.items():
             if any(data):
                 spec["frames"][str(i)] = "".join(f"{b:02x}" for b in data)
         start_json = emu.BUILD / "gui-start.json"
-        start_json.write_text(__import__("json").dumps(spec))
+        start_json.write_text(json.dumps(spec))
         try:
             res = subprocess.run([sys.executable, str(HERE / "emu.py"), "start", "--display", "cocoa",
                                   "--scenario", str(start_json)], capture_output=True, text=True, check=True)

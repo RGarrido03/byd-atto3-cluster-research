@@ -70,3 +70,21 @@ distance number, speed, time-to-collision or scaling arithmetic anywhere in
 the one turning real distances into these 0..3 levels before the MCU puts them
 in I2C frame 5. The Launcher receives final display states ("red zone",
 "orange lane", "alarm id", etc.) verbatim from the MCU.
+
+
+## Normal / no-alert state (combined with the main cluster)
+
+`informationMode=2` is not a separate full-screen page: the main cluster
+(speed, range, gear, power, clock, temperature, background) stays visible and
+the ADAS widget replaces the tyre-pressure sub-page with the lane/ego-car/
+distance/time overlay. `alertID=0` hides the alarm text and AEB/takeover icon;
+with `b2` bits 0 and 1 set and `b3/b4/b5/b6/b7` selecting the time gap, green
+distance zone, green lanes and centred ego car this is the **normal ADAS
+view**. `alertID=1..9` adds the text alarm icons, 10 = AEB, 11 = takeover.
+
+Because the original Launcher only runs the ADAS widget handler while
+`informationMode == 2`, the real MCU switches frame5 to mode 2 when ACC/ADAS is
+active (which is why the ADAS overlay only appears with ACC on). The emulator's
+`drive` preset and GUI Drive tab force `frame5 = [2, 0, ...]` to show Drive +
+normal ADAS together; toggling "Show ADAS overlay" off returns to
+`informationMode=0` (plain driving page, tyre-pressure sub-page).

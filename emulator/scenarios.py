@@ -23,25 +23,26 @@ def blank():
 
 def drive():
     f = blank()
-    # frame0: WorkMode 2 (main BGD/BGL background), 88 km/h, kPa/kW/metric/C,
-    #         22 C, gear D, trip 12345
-    f[0] = [0x02, 88, 0x00, 22, 0x03, 0x39, 0x30, 0x00]
-    # frame1: position lamp (b1.1); no EV/HEV badge (fully-EV car has no
-    #         EV/HEV selector indicator)
-    f[1] = [0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    # frame0: WorkMode 2 (BGD/BGL main background), 88 km/h, kW/metric/C,
+    #         Normal mode (b2 bit6 -> m_LedNomal), 22 C, gear D, trip 12345
+    f[0] = [0x02, 88, 0x40, 22, 0x03, 0x39, 0x30, 0x00]
+    # frame1: position lamp (b1.1), OK LED (b5.7); no EV/HEV badge
+    f[1] = [0x00, 0x02, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00]
     # frame2: four tyres 230 (kPa; 11-bit raw = L + M<<8 + H<<10)
     f[2] = [230, 230, 230, 230, 0x00, 0x00, 0x00, 0x00]
-    # frame3: battery 78%, oil mass 50, time 12:34, PowerON, 3.2 kW (32 raw)
-    f[3] = [78, 50, 12, 34, 0x04, 0x00, 32, 0x00]
+    # frame3: battery 78%, oil mass 50, time 12:34, regen Standard
+    #         (b4[1:0]=1), power gauge visible (b4 bit2=0), 3.2 kW (32 raw)
+    f[3] = [78, 50, 12, 34, 0x01, 0x00, 32, 0x00]
     # frame4: show battery %, electric range 412 km (0x19c), SafeSOC 20;
     #         scheduled plan: explicit date 02/12 14:10 (b6[7:6]=2)
     f[4] = [0x84, 0x00, 0x9c, 0x00, 0x2c, 0x0e, 0x8a, 20]
-    # frame5: main cluster (informationMode 0); class0/infoID 0
-    f[5] = [0, 0, 0, 0, 0, 0, 0, 0]
-    # frame6: units metric, language byte b4=3 (English)
-    f[6] = [0, 0, 0, 0, 3, 0, 0, 0]
+    # frame5: informationMode 2 (ADAS overlay on main cluster), alertID 0
+    #         (normal, no alert), time+distance enabled, TimeDis2, green
+    #         distance zone, green lanes, ego car centred
+    f[5] = [2, 0, 0x03, 1, 2, 1, 1, 0]
+    # frame6: trip display enabled (b0 bit6), metric units, language byte b4=3
+    f[6] = [0x40, 0, 0, 0, 3, 0, 0, 0]
     return f
-
 
 def charging():
     f = drive()
@@ -110,7 +111,7 @@ def speedup():
 
 PRESETS = {
     "blank": (blank, "all-zero valid frames (power-on/default 0 state)"),
-    "drive": (drive, "main cluster: BGD background, 88 km/h, gear D, 78%, 412 km, 12:34, 22 C"),
+    "drive": (drive, "main cluster + normal ADAS overlay (b0=2, alertID 0): BGD, 88 km/h, 32 kW, gear D, 78%, 412 km, 12:34, 22 C, ODO 12345, OK/NORMAL/Standard regen"),
     "charging": (charging, "charge screen (b0=3,b1=1): 62%, 12.3 kW, 2 h 15 min"),
     "charge_connected": (charge_connected, "charging connection screen (b0=3,b1=0)"),
     "charge_wait": (charge_wait, "charging plan/wait screen: tomorrow 12:45"),

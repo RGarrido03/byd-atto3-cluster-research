@@ -192,6 +192,10 @@ Notes:
 
 - Frame1 b6 bits 0–3 (`onledSeventhFrameChanged`) → `LedECO.png`, `LedSPORT.png`,
   `LedEV.png`, `LedHEV.png` (SPORT wins over ECO if both set; HEV wins over EV).
+  The **normal** mode icon `LedNomal.png` is driven separately by `frame0.b2
+  bit6` (`m_LedNomal`), not by frame1; ECO/SPORT hide it. So the three drive
+  modes are: Normal = frame0.b2 bit6 set + frame1.b6 bits0/1 clear; ECO =
+  frame1.b6 bit0; SPORT = frame1.b6 bit1 (GUI gives a Normal/ECO/SPORT combo).
 - On a change into ECO/SPORT, a 250 ms popup shows `:/Bg/ECOFlame.png` /
   `:/Bg/SPORTFlame.png` (label `HA2ENWidget+0xa0`, timer +0xcc →
   `hideEcoOrSportFrame` 0x11c99c), state byte +0xd0. Suppressed while
@@ -242,6 +246,8 @@ not named in the binary; `0x3FF` sentinel shows `-1` digits.
     `InvalidPic.png`); value read in showEvent (handler is a repaint thunk).
     16-bit only; upper bits of `TripTimeFuel` not read.
 - `m_WorkMode==1` hides all gauges; theme dir dark/light = `frame4.b0 bit1`.
+- Trip/consumption sub-screens (Raw class-0 `infoID`) use `frame5.b1` selector
+  values 1/2/9/10/3 etc.; the main-screen ODO/Trip readout above is separate.
 
 ### Battery status / driving mileage / range / power
 
@@ -258,6 +264,16 @@ not named in the binary; `0x3FF` sentinel shows `-1` digits.
   `frame4.b5[7:5]`) has no clear widget assignment (frame4 b1 is reused to
   start/stop the SpeedUp road animation).
 - Main power value (kW/HP, see above) uses `dt60_%1` digits + overload LED.
+- **Power gauge visibility:** `frame3.b4 bit2` (`m_PowerON`, misleading name)
+  when **set** calls `setPowerPixmapHidden()`: the kW/HP digits, unit label and
+  progress bar all disappear. It must be **0** to show the power gauge. The
+  decoded fields otherwise come from `frame3.b6` (kW) or `frame6.b1 |
+  frame6.b2<<8` (HP), with `frame0.b2 bit2` selecting kW/HP.
+- **Trip display visibility:** `HA2ENWidget::onMainInterfaceEightthFrameChanged`
+  only updates the trip readout when raw `frame6.b0 bit6` is set; otherwise it
+  calls `setTripValueHidden()`. `frame0.b4[5:3]` selects ODO (0/1/2), TripA
+  (3), TripB (4) and `frame0.b5..b7` is the 24-bit value. The emulator `drive`
+  preset and GUI set this bit; it was not in the generated frame map (raw bit).
 
 ### ThemeMode / VerInfo / OTA / menus
 

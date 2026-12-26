@@ -20,11 +20,16 @@ class ScenarioTests(unittest.TestCase):
         f = scenarios.PRESETS["drive"][0]()
         self.assertEqual(f[0][0] & 3, 2)    # WorkMode 2 -> BGD background
         self.assertEqual(f[0][1], 88)       # speed
+        self.assertEqual(f[0][2] & 0x40, 0x40)  # Normal mode LED
         self.assertEqual(f[0][4] & 7, 3)    # gear D
-        self.assertEqual(f[3][0], 78)       # battery %
-        self.assertEqual(f[5][0], 0)        # main screen
-        self.assertEqual(f[6][4], 3)        # language byte (raw)
+        self.assertEqual(f[1][5] & 0x80, 0x80)  # OK LED
         self.assertEqual(f[1][6] & 0x0c, 0) # no EV/HEV badge
+        self.assertEqual(f[3][0], 78)       # battery %
+        self.assertEqual(f[3][4] & 0x07, 1) # Standard regen + power gauge on
+        self.assertEqual(f[5][0], 2)        # main + ADAS overlay
+        self.assertEqual(f[5][1], 0)        # alertID 0 (normal)
+        self.assertEqual(f[6][0] & 0x40, 0x40)  # trip display enabled
+        self.assertEqual(f[6][4], 3)        # language byte (raw)
 
     def test_json_override(self):
         spec = {
