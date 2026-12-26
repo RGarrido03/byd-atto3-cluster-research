@@ -60,6 +60,42 @@ def tyres_menu():
     return f
 
 
+def acc_idle():
+    f = drive()
+    # ICC/ACC on, idle (white/grey): 100 km/h grey set speed, ICC grey,
+    # TJA grey, LDW grey
+    f[4][3] = 100
+    f[4][0] = (f[4][0] & ~0x30) | (1 << 4)
+    f[1][7] = (f[1][7] & ~0x03) | 0x01
+    f[3][4] = (f[3][4] & ~0x30) | (2 << 4)
+    f[3][5] = (f[3][5] & ~0x0c) | (3 << 2)
+    return f
+
+
+def acc_active():
+    f = acc_idle()
+    # actively controlling (green): green set-speed digits, ICC green,
+    # TJA green, LDW green
+    f[4][0] = (f[4][0] & ~0x30) | (2 << 4)
+    f[1][7] = (f[1][7] & ~0x03) | 0x02
+    f[3][4] = (f[3][4] & ~0x30) | (1 << 4)
+    f[3][5] = (f[3][5] & ~0x0c) | (1 << 2)
+    return f
+
+
+def acc_unavailable():
+    f = drive()
+    # unavailable/degraded (orange): ACC fault orange, TJA orange, LDW
+    # orange; set-speed digits hidden (no orange set-speed asset)
+    f[4][3] = 0
+    f[4][0] = f[4][0] & ~0x30
+    f[1][2] |= 0x10
+    f[1][7] &= ~0x03
+    f[3][4] = (f[3][4] & ~0x30) | (3 << 4)
+    f[3][5] = (f[3][5] & ~0x0c) | (2 << 2)
+    return f
+
+
 def charging():
     f = drive()
     # frame5 class3 (charge) b1=1: 62%, time-known, power raw 123 -> 12.3 kW,
@@ -130,6 +166,9 @@ PRESETS = {
     "drive": (drive, "main cluster + normal ADAS overlay (b0=2, alertID 0): BGD, 88 km/h, 32 kW, gear D, 78%, 412 km, 12:34, 22 C, ODO 12345, OK/NORMAL/Standard regen"),
     "tyres": (tyres, "main cluster + tyre-pressure card (infoMode 0, infoID 0, arrows off)"),
     "tyres_menu": (tyres_menu, "tyre-pressure card with up/down menu arrow hints (frame5.b2=0x04)"),
+    "acc_idle": (acc_idle, "ACC/ICC on but idle (grey): 100 km/h grey set speed, ICC/TJA/LDW grey"),
+    "acc_active": (acc_active, "ACC/ICC actively controlling (green): 100 km/h green set speed, ICC/TJA/LDW green"),
+    "acc_unavailable": (acc_unavailable, "ACC/ADAS unavailable (orange): ACC fault + TJA/LDW orange, set speed hidden"),
     "charging": (charging, "charge screen (b0=3,b1=1): 62%, 12.3 kW, 2 h 15 min"),
     "charge_connected": (charge_connected, "charging connection screen (b0=3,b1=0)"),
     "charge_wait": (charge_wait, "charging plan/wait screen: tomorrow 12:45"),

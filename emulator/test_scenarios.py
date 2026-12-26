@@ -53,6 +53,24 @@ class ScenarioTests(unittest.TestCase):
         m = scenarios.PRESETS["tyres_menu"][0]()
         self.assertEqual(m[5][:3], [0, 0, 0x04])    # tyre card + arrows
 
+    def test_acc_set_speed_states(self):
+        idle = scenarios.PRESETS["acc_idle"][0]()
+        self.assertEqual(idle[4][3], 100)
+        self.assertEqual((idle[4][0] >> 4) & 3, 1)   # grey
+        self.assertEqual(idle[1][7] & 3, 1)           # ICC white/grey
+        self.assertEqual((idle[3][4] >> 4) & 3, 2)    # TJA grey
+        self.assertEqual((idle[3][5] >> 2) & 3, 3)    # LDW grey
+        act = scenarios.PRESETS["acc_active"][0]()
+        self.assertEqual((act[4][0] >> 4) & 3, 2)     # green digits
+        self.assertEqual(act[1][7] & 3, 2)            # ICC green
+        self.assertEqual((act[3][4] >> 4) & 3, 1)     # TJA green
+        self.assertEqual((act[3][5] >> 2) & 3, 1)     # LDW green
+        unav = scenarios.PRESETS["acc_unavailable"][0]()
+        self.assertEqual(unav[4][0] & 0x30, 0)       # set speed hidden
+        self.assertEqual(unav[1][2] & 0x10, 0x10)     # ACC fault orange
+        self.assertEqual((unav[3][4] >> 4) & 3, 3)    # TJA orange
+        self.assertEqual((unav[3][5] >> 2) & 3, 2)    # LDW orange
+
 
 if __name__ == "__main__":
     unittest.main()

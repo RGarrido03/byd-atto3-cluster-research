@@ -46,7 +46,7 @@ LED_SINGLE = [
     ("Seat belt", "seatbelt", 2, 1),
     ("Power limit", "powerlimit", 2, 2),
     ("SRS", "srs", 2, 3),
-    ("ACC fault", "accfault", 2, 4),
+    ("ACC fault / unavailable (orange)", "accfault", 2, 4),
     ("Cruise", "cruise", 2, 5),
     ("Cruise control", "cruisectrl", 2, 6),
     ("Main alert", "mainalert", 2, 7),
@@ -76,7 +76,8 @@ LED_SINGLE = [
 LED_ENUMS = [
     ("Auto lamp", "autolamp", 6, 4, ["Off", "On", "White", "Blue"]),
     ("Blind spot (BSD)", "bsd", 6, 6, ["Off", "Yellow", "On", "Hidden"]),
-    ("ACC work wait", "accwait", 7, 0, ["Off", "White", "Green", "No change"]),
+    ("ICC/ACC state", "accwait", 7, 0,
+     ["Hidden", "White/grey (on, idle)", "Green (active control)", "No change (3)"]),
     ("PCW", "pcw", 7, 2, ["Off", "On", "Red", "Yellow"]),
     ("GPF", "gpf", 7, 6, ["Off", "On", "Green", "No change"]),
 ]
@@ -95,6 +96,10 @@ CARD_CHOICES = [
     ("NullInterface (0xff)", 0xff),
 ]
 CARD_VALUES = dict(CARD_CHOICES)
+
+TJA_CHOICES = ["Hidden", "Green (active)", "Grey (on, idle)", "Orange (unavailable)"]
+LDW_CHOICES = ["Hidden", "Green (active)", "Orange (unavailable)", "Grey (on, idle)"]
+CRUISE_CHOICES = ["Hidden", "Grey (on, idle)", "Green (active)", "No change (3)"]
 
 
 def clamp(v, lo, hi):
@@ -124,8 +129,8 @@ class App:
         self.tab_state = {self.payload_tab: list(self.frames[5])}
 
         root.title("BYD cluster emulator - MCU control")
-        root.geometry("1060x650")
-        root.minsize(980, 600)
+        root.geometry("1060x710")
+        root.minsize(980, 650)
 
         self._create_vars()
         self._build_ui()
@@ -209,12 +214,14 @@ class App:
         self.adas_dist_val = iv()
         self.adas_left = iv(); self.adas_right = iv()
         self.adas_car = sv("centre")
+        self.cruise_speed = iv()
+        self.cruise_state = sv(CRUISE_CHOICES[0])
 
         # LEDs tab
         self.led_vars = {key: bv(False) for _, key, _, _ in LED_SINGLE}
         self.led_enums = {key: sv("Off") for _, key, _, _, _ in LED_ENUMS}
-        self.ldw = sv("Off")   # frame3.b5[3:2]: Off / Green / Orange / Grey
-        self.tja = sv("Off")   # frame3.b4[5:4]: Off / Green / Grey / Orange
+        self.ldw = sv(LDW_CHOICES[0])   # frame3.b5[3:2]
+        self.tja = sv(TJA_CHOICES[0])   # frame3.b4[5:4]
 
         # Charging + plan (SafeSOC/plan shared with charge-wait)
         self.chg_battery = iv()
@@ -346,7 +353,9 @@ class App:
         self._spin(c2, r, 0, "Left lane (0..3, 4=hide)", self.adas_left, 0, 4); r += 1
         self._spin(c2, r, 0, "Right lane (0..3, 4=hide)", self.adas_right, 0, 4); r += 1
         self._combo(c2, r, 0, "Ego car position", self.adas_car, ["centre", "left", "right", "hide"], 8); r += 1
-        ttk.Label(c2, text="Steering keys never reach Launcher: the MCU sets\nframe5.b0/b1/b2. With ADAS off: b1 = card id, b2=4\nshows arrows (1st menu press tyre+off, 2nd arrows).\nADAS only runs in informationMode=2; alertID 0 =\nnormal lanes/ego car (MCU enables it with ACC).",
+        self._spin(c2, r, 0, "ACC set speed (frame4.b3, raw)", self.cruise_speed, 0, 255); r += 1
+        self._combo(c2, r, 0, "ACC set-speed digits state", self.cruise_state, CRUISE_CHOICES, 18); r += 1
+        ttk.Label(c2, text="ADAS colours: green = active, grey/white = on/idle,\norange = unavailable/fault (often with camera alert).\nSteering keys never reach Launcher: MCU sets b0/b1/b2.\nADAS off: b1=card, b2=4 arrows (1st menu: tyre+off;\n2nd: arrows). ADAS on: b0=2, b1=alertID, b2=flags.",
                   foreground="#666", justify="left").grid(row=r, column=0, columnspan=2, sticky="w", padx=8, pady=(8, 4))
 
     def _build_indicators_tab(self, fr):
@@ -367,9 +376,9 @@ class App:
         for idx, (label, key, _byte, _shift, values) in enumerate(LED_ENUMS):
             col = idx % 3
             self._combo(frames[col], rows[col], 0, label, self.led_enums[key], values, 12); rows[col] += 1
-        self._combo(frames[2], rows[2], 0, "LDW icon", self.ldw, ["Off", "Green", "Orange", "Grey"], 9); rows[2] += 1
-        self._combo(frames[2], rows[2], 0, "TJA icon", self.tja, ["Off", "Green", "Grey", "Orange"], 9); rows[2] += 1
-        ttk.Label(frames[2], text="Mode (Normal/ECO/SPORT), badge, OK, parking\nbrake and AVH are in the Drive tab, along with\npower gauge, trip and regeneration.",
+        self._combo(frames[2], rows[2], 0, "LDW icon", self.ldw, LDW_CHOICES, 21); rows[2] += 1
+        self._combo(frames[2], rows[2], 0, "TJA icon", self.tja, TJA_CHOICES, 21); rows[2] += 1
+        ttk.Label(frames[2], text="ADAS colour rule: green = active, grey/white = on/idle,\norange = unavailable/fault. Mode (Normal/ECO/SPORT),\nbadge, OK, parking brake, AVH, ACC set speed, power\ngauge, trip and regeneration are in the Drive tab.",
                   foreground="#666", justify="left").grid(row=rows[2], column=0, columnspan=2, sticky="w", padx=8, pady=(10, 4))
 
     def _plan_widgets(self, p):
@@ -552,8 +561,10 @@ class App:
                 self.led_vars[key].set(bool(f1[byte] & (1 << bit)))
             for _label, key, byte, shift, values in LED_ENUMS:
                 self.led_enums[key].set(values[(f1[byte] >> shift) & 3])
-            self.ldw.set(["Off", "Green", "Orange", "Grey"][(f3[5] >> 2) & 3])
-            self.tja.set(["Off", "Green", "Grey", "Orange"][(f3[4] >> 4) & 3])
+            self.ldw.set(LDW_CHOICES[(f3[5] >> 2) & 3])
+            self.tja.set(TJA_CHOICES[(f3[4] >> 4) & 3])
+            self.cruise_speed.set(f4[3])
+            self.cruise_state.set(CRUISE_CHOICES[(f4[0] >> 4) & 3])
 
             # Charging / wait fields from raw frame5 bytes
             self.chg_battery.set(f5[2])
@@ -626,8 +637,10 @@ class App:
             regen_idx = {"None": 0, "Standard": 1, "High": 2}[self.regen.get()]
             badge = {"None": 0, "EV": 0x04, "HEV": 0x08}[self.badge.get()]
             avh_idx = ["Off", "White", "Green"].index(self.avh.get())
-            ldw_idx = ["Off", "Green", "Orange", "Grey"].index(self.ldw.get())
-            tja_idx = ["Off", "Green", "Grey", "Orange"].index(self.tja.get())
+            ldw_idx = LDW_CHOICES.index(self.ldw.get())
+            tja_idx = TJA_CHOICES.index(self.tja.get())
+            cruise_idx = CRUISE_CHOICES.index(self.cruise_state.get())
+            cruise_speed = clamp(self.cruise_speed.get(), 0, 255)
             led_bits = [(byte, bit, bool(self.led_vars[key].get()))
                         for _label, key, byte, bit in LED_SINGLE]
             enum_vals = []
@@ -747,11 +760,13 @@ class App:
         f6[0] = (f6[0] & ~0x40) | (0x40 if self.show_trip.get() else 0)
         f6[1] = pwr & 0xff; f6[2] = (pwr >> 8) & 0xff
 
-        f4[0] = (f4[0] & ~(0x80 | 0x08 | 0x04 | 0x02 | 0x40)) | (
+        f4[0] = (f4[0] & ~(0x80 | 0x30 | 0x08 | 0x04 | 0x02 | 0x40)) | (
             (0x80 if self.show_battery.get() else 0) |
+            ((cruise_idx & 0x03) << 4) |
             (((range_km >> 8) & 0x03) << 2) |
             (0x02 if self.light_theme.get() else 0))
         f4[2] = range_km & 0xff
+        f4[3] = cruise_speed
 
         # ---- active screen frame5 payload ----
         if self.active_tab == "Drive":
@@ -840,10 +855,18 @@ def main():
             assert f[0][1] == 123 and f[3][0] == 42
             assert f[1][2] & 1 and (f[1][7] >> 4) == 2
             assert (f[1][6] & 0x03) == 0x02 and not (f[0][2] & 0x40)
+            app.cruise_speed.set(100); app.cruise_state.set("Grey (on, idle)")
+            app.led_enums["accwait"].set("White/grey (on, idle)")
+            app.ldw.set("Grey (on, idle)"); app.tja.set("Grey (on, idle)"); app.apply_all()
+            f = load_frames_bin(path)
+            assert f[4][3] == 100 and ((f[4][0] >> 4) & 3) == 1
+            assert ((f[1][7] >> 0) & 3) == 1 and ((f[3][5] >> 2) & 3) == 3 and ((f[3][4] >> 4) & 3) == 2
+            app.cruise_state.set("Green (active)"); app.apply_all()
+            f = load_frames_bin(path); assert ((f[4][0] >> 4) & 3) == 2
             # Indicators tab edits LEDs without changing visible frame5
             app.notebook.select(TABS.index("Indicators")); app.on_tab_changed()
             app.led_vars["headlight"].set(True)
-            app.led_enums["bsd"].set("On"); app.ldw.set("Green"); app.apply_all()
+            app.led_enums["bsd"].set("On"); app.ldw.set("Green (active)"); app.apply_all()
             f = load_frames_bin(path)
             assert f[5][0] == 2 and f[1][0] & 1 and ((f[1][6] >> 6) & 3) == 2 and ((f[3][5] >> 2) & 3) == 1
             # Steering menu: ADAS off -> tyre card, then arrows, then another card
