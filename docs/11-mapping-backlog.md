@@ -1,5 +1,7 @@
 # Remaining UI mapping backlog
 
+> **Status update:** all static items in this backlog have now been decoded — see [12-feature-maps.md](12-feature-maps.md) and [13-alarm-map.md](13-alarm-map.md). The list below is kept as the original checklist; only live/bench verification items remain open.
+
 Status after the frame map (doc 08), timing/writes/state machine (doc 09),
 ADAS (doc 10). "Known" = field bits + asset names located; "to decode" = the
 value->asset/conditional logic in the Launcher still needs a pass.
